@@ -12,10 +12,16 @@
 export const config = { maxDuration: 60 };   // web searches take a few seconds
 
 // Only these models can be requested, whatever the page asks for.
+// The first is the default.
 const ALLOWED_MODELS = [
+  "claude-haiku-5-5",
+  "claude-sonnet-5-5",
   "claude-haiku-4-5-20251001",
   "claude-sonnet-4-6"
 ];
+// If a newer model is ever refused, retry once on this one so the robot keeps
+// talking rather than going quiet.
+const FALLBACK_MODEL = "claude-haiku-4-5-20251001";
 
 const MAX_TOKENS = 1200;    // web search results need headroom; the prompt keeps replies short
 const HARD_MAX  = 4000;     // stories need more, but not unlimited
@@ -50,29 +56,39 @@ export default async function handler(req, res) {
 
   const model = ALLOWED_MODELS.includes(body.model) ? body.model : ALLOWED_MODELS[0];
 
+  const ask = (useModel) => fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-api-key": key,
+      "anthropic-version": "2023-06-01"
+    },
+    body: JSON.stringify({
+      model: useModel,
+      max_tokens: Math.min(Number(body.max_tokens) || MAX_TOKENS, HARD_MAX),
+      system: typeof body.system === "string" ? body.system : undefined,
+      messages,
+      // Web search lets him answer anything that depends on today — weather,
+      // local events, share prices. Skipped for camera calls, which never
+      // need it and are faster and cheaper without the tool attached.
+      tools: body.search === false ? undefined : [{
+        type: "web_search_20250305",
+        name: "web_search",
+        max_uses: 3
+      }]
+    })
+  });
+
   try {
-    const upstream = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-api-key": key,
-        "anthropic-version": "2023-06-01"
-      },
-      body: JSON.stringify({
-        model,
-        max_tokens: Math.min(Number(body.max_tokens) || MAX_TOKENS, HARD_MAX),
-        system: typeof body.system === "string" ? body.system : undefined,
-        messages,
-        // Web search lets him answer anything that depends on today — weather,
-        // local events, share prices. Skipped for camera calls, which never
-        // need it and are faster and cheaper without the tool attached.
-        tools: body.search === false ? undefined : [{
-          type: "web_search_20250305",
-          name: "web_search",
-          max_uses: 3
-        }]
-      })
-    });
+    let upstream = await ask(model);
+    if ((upstream.status === 400 || upstream.status === 404) && model !== FALLBACK_MODEL) {
+      const peek = await upstream.clone().json().catch(() => ({}));
+      const why = JSON.stringify(peek).toLowerCase();
+      if (why.includes("model")) {
+        console.error("Model refused, falling back:", model, peek);
+        upstream = await ask(FALLBACK_MODEL);
+      }
+    }
 
     const data = await upstream.json();
 

@@ -1,6 +1,6 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta charset="utf-8">
-<title>Robot</title>
+<title>Family Robot</title>
 <style>
   :root {
     --ground: #0d1030;
@@ -23,7 +23,7 @@
     flex: 1; position: relative;
     display: flex; align-items: center; justify-content: center;
     gap: 11vmin;
-    background: radial-gradient(ellipse at 50% 45%, var(--ground-2) 0%, var(--ground) 70%);
+    background: radial-gradient(ellipse at 50% 45%, var(--tint, var(--ground-2)) 0%, var(--ground) 70%);
     transition: background 600ms ease;
   }
   .eye {
@@ -79,6 +79,18 @@
   }
   #camlight.on { opacity: 1; }
 
+  /* big words on the face: spellings, sums, scores */
+  #board {
+    position: absolute; left: 5vw; right: 5vw; bottom: 5vmin;
+    text-align: center; font-size: 13vmin; font-weight: 700; line-height: 1.1;
+    color: #f4f6ff; letter-spacing: .04em;
+    text-shadow: 0 0 3vmin var(--glow);
+    opacity: 0; transform: translateY(2vmin);
+    transition: opacity .25s ease, transform .25s ease;
+    pointer-events: none;
+  }
+  #board.on { opacity: 1; transform: none; }
+
   /* ---------- status strip ---------- */
   #strip {
     display: flex; align-items: center; gap: 3vw;
@@ -101,7 +113,7 @@
   #setup.open { display: block; }
   #setup h1 { font-size: 6vmin; color: #cdd6ff; margin: 0 0 1em; font-weight: 600; }
   #setup label { display: block; margin: 1.4em 0 .4em; color: #8f9ddb; }
-  #setup input, #setup select {
+  #setup input, #setup select, #setup textarea {
     width: 100%; font: inherit; padding: .7em .8em;
     background: #11163a; border: 1px solid #2b3466; border-radius: .5em; color: #e8ecff;
   }
@@ -112,6 +124,11 @@
   }
   #setup .row button.primary { background: var(--glow); color: #06122b; border-color: var(--glow); font-weight: 600; }
   #setup p.note { color: #6b7bb8; font-size: 3.4vmin; margin-top: 2em; }
+  #setup textarea { min-height: 6.5em; resize: vertical; }
+  #setup h2 { font-size: 4.4vmin; color: #cdd6ff; margin: 2.4em 0 0; font-weight: 600;
+              padding-top: 1.2em; border-top: 1px solid #1d2456; }
+  #setup .pair { display: flex; gap: 3vw; }
+  #setup .pair > div { flex: 1; }
 </style>
 
 <div id="face">
@@ -120,28 +137,30 @@
     <div class="eye right"></div>
   </div>
   <div id="camlight"></div>
+  <div id="board"></div>
 </div>
 
 <div id="strip">
-  <span id="state">Tap the face and talk</span>
+  <span id="state">Tap me to wake me up</span>
   <button id="linkBtn">Connect</button>
   <button id="setupBtn">Setup</button>
 </div>
 
 <div id="setup">
-  <h1>Robot setup</h1>
+  <h1>Family Robot setup</h1>
 
-  <label for="model">Model</label>
+  <label for="model">Brain</label>
   <select id="model">
-    <option value="claude-haiku-4-5-20251001">Haiku — fastest, cheapest</option>
-    <option value="claude-sonnet-4-6">Sonnet — smarter, slower</option>
+    <option value="claude-haiku-5-5">Haiku 5.5 — quick and cheap (recommended)</option>
+    <option value="claude-sonnet-5-5">Sonnet 5.5 — cleverest, a bit slower</option>
+    <option value="claude-haiku-4-5-20251001">Haiku 4.5 — the old brain</option>
   </select>
 
   <label for="name">Robot's name</label>
-  <input id="name" type="text" value="Moby" autocomplete="off">
+  <input id="name" type="text" value="Family Robot" autocomplete="off">
 
-  <label for="kids">Who it's talking to</label>
-  <input id="kids" type="text" placeholder="e.g. Ada (6) and Theo (4)" autocomplete="off">
+  <label for="kids">The family</label>
+  <input id="kids" type="text" placeholder="e.g. Ada (6, Year 2) and Theo (4, Reception), Mum and Dad" autocomplete="off">
 
   <label for="place">Where you are</label>
   <input id="place" type="text" value="Salford, Greater Manchester" autocomplete="off">
@@ -167,6 +186,41 @@
     <option value="off">Off</option>
     <option value="on">On — send a photo when asked to look</option>
   </select>
+
+  <h2>Homework</h2>
+
+  <label for="spellings">This week's spellings</label>
+  <textarea id="spellings" placeholder="One per line, or separated by commas. Put a name first if they differ, e.g. Ada: because, said, friend"></textarea>
+
+  <label for="maths">Maths to practise</label>
+  <input id="maths" type="text" placeholder="e.g. Ada: 2, 5 and 10 times tables. Theo: counting to 20" autocomplete="off">
+
+  <label>Progress</label>
+  <p class="note" id="progressList" style="margin-top:.3em"></p>
+  <div class="row">
+    <button id="resetProgressBtn">Reset homework progress</button>
+  </div>
+
+  <h2>Driving</h2>
+
+  <div class="pair">
+    <div>
+      <label for="cmPerSec">Centimetres per second</label>
+      <input id="cmPerSec" type="number" inputmode="decimal" min="5" max="80" step="1" value="25">
+    </div>
+    <div>
+      <label for="quarterTurn">Seconds for a quarter turn</label>
+      <input id="quarterTurn" type="number" inputmode="decimal" min="0.2" max="3" step="0.05" value="0.75">
+    </div>
+  </div>
+  <div class="row">
+    <button id="calDrive">Drive 50 cm</button>
+    <button id="calTurn">Turn 90&deg;</button>
+    <button id="calSquare">Draw a square</button>
+  </div>
+  <p class="note" id="calMsg">Put a tape mark on the floor, tap Drive 50 cm, and measure.
+  Went 40 cm? Lower the first number by a fifth. For turns, nudge the second number
+  until Turn 90&deg; is a clean right angle. Changes save as you type.</p>
 
   <label>Test the wheels directly</label>
   <div class="row" id="drivePad">
@@ -200,10 +254,36 @@
    SETTINGS
    ============================================================ */
 const cfg = {
-  model: "claude-haiku-4-5-20251001", name: "Moby",
-  kids: "", place: "", link: "ble", cam: "off",
-  voice: "", wake: "off"
+  model: "claude-haiku-5-5", name: "Family Robot",
+  kids: "", place: "Salford, Greater Manchester", link: "ble", cam: "off",
+  voice: "", wake: "off",
+  spellings: "", maths: "",
+  cmPerSec: 25, quarterTurn: 0.75
 };
+
+// Everything in Setup is kept on this phone, so it survives a reload.
+const SETTINGS_KEY = "familyrobot.settings.v1";
+const FIELDS = ["model", "name", "kids", "place", "voice", "wake", "link", "cam",
+                "spellings", "maths", "cmPerSec", "quarterTurn"];
+const MODELS = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-haiku-4-5-20251001"];
+
+function tidySettings() {
+  cfg.name = String(cfg.name || "").trim() || "Family Robot";
+  cfg.cmPerSec = Math.min(Math.max(Number(cfg.cmPerSec) || 25, 5), 80);
+  cfg.quarterTurn = Math.min(Math.max(Number(cfg.quarterTurn) || 0.75, 0.2), 3);
+  if (!MODELS.includes(cfg.model)) cfg.model = MODELS[0];
+}
+function loadSettings() {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (raw) Object.assign(cfg, JSON.parse(raw));
+  } catch (e) { /* first visit, or storage blocked */ }
+  tidySettings();
+}
+function saveSettings() {
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(cfg)); } catch (e) {}
+}
+loadSettings();
 
 // The brain lives on the server. No API key on this device.
 const BRAIN = "/api/chat";
@@ -227,6 +307,19 @@ function setMood(m) {
   faceEl.className = m === "neutral" ? "" : m;
 }
 function say(text) { stateEl.textContent = text; }
+
+// Big words across the face: a spelling, a sum, a score.
+const boardEl = document.getElementById("board");
+let boardTimer = null;
+function showBoard(text, ms) {
+  boardEl.textContent = text;
+  const n = text.length;
+  boardEl.style.fontSize = n <= 8 ? "13vmin" : n <= 16 ? "9vmin" : n <= 28 ? "6.5vmin" : "5vmin";
+  boardEl.classList.add("on");
+  clearTimeout(boardTimer);
+  boardTimer = setTimeout(hideBoard, ms || 9000);
+}
+function hideBoard() { boardEl.classList.remove("on"); }
 
 // blinking — random, human-ish, paused while sleeping
 (function blinkLoop() {
@@ -263,16 +356,71 @@ function look(x, y) {           // x,y in -1..1
 })();
 
 /* ============================================================
-   THE BODY — one letter per command, sent over BLE or USB
-   The micro:bit only ever sees a single character. The phone
-   does all the timing, so the MakeCode program stays tiny.
+   THE BODY — one short line per command, sent over Bluetooth
+   (or USB from a laptop). The phone does all the timing; the
+   micro:bit smooths the motors and keeps itself safe.
    ============================================================ */
 const UART = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
 let writeChar = null;     // bluetooth
 let serialPort = null;    // usb
 let linked = false;
+let bleDevice = null;
+let wantLink = false;     // true once someone has connected; drops are retried
 
 const linkBtn = document.getElementById("linkBtn");
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const withTimeout = (p, ms) => Promise.race([p,
+  new Promise((_, no) => setTimeout(() => no(new Error("timed out")), ms))]);
+
+function showLinked(msg) {
+  linked = true;
+  linkBtn.classList.add("live");
+  linkBtn.textContent = "Linked";
+  if (msg) say(msg);
+}
+function showUnlinked() {
+  linked = false;
+  linkBtn.classList.remove("live");
+  linkBtn.textContent = "Connect";
+}
+
+async function attachGatt(dev) {
+  const server = await dev.gatt.connect();
+  const svc = await server.getPrimaryService(UART);
+  // The two UART characteristics get named inconsistently across
+  // firmware versions, so find the writable one rather than guessing.
+  const chars = await svc.getCharacteristics();
+  const w = chars.find(c => c.properties.write || c.properties.writeWithoutResponse);
+  if (!w) throw new Error("no writable characteristic");
+  writeChar = w;
+}
+
+// A dropped link (walked out of range, micro:bit switched off and on) is
+// retried for about half a minute before giving up.
+async function reconnect() {
+  for (const wait of [700, 1500, 2500, 4000, 6000, 9000, 12000]) {
+    if (!wantLink || !bleDevice || linked) return;
+    say("Lost my body — reconnecting…");
+    await sleep(wait);
+    try {
+      await withTimeout(attachGatt(bleDevice), 8000);
+      showLinked("Body reconnected");
+      return;
+    } catch (e) { /* try again */ }
+  }
+  if (!linked) say("Can't find my body — tap Connect");
+}
+
+function useDevice(dev) {
+  if (bleDevice !== dev) {
+    dev.addEventListener("gattserverdisconnected", () => {
+      showUnlinked();
+      moving = false;
+      if (wantLink) reconnect();
+    });
+  }
+  bleDevice = dev;
+}
 
 async function connect() {
   try {
@@ -288,32 +436,40 @@ async function connect() {
         filters: [{ namePrefix: "BBC micro:bit" }],
         optionalServices: [UART]
       });
-      dev.addEventListener("gattserverdisconnected", () => {
-        linked = false; linkBtn.classList.remove("live");
-        linkBtn.textContent = "Connect"; say("Body disconnected");
-      });
-      const server = await dev.gatt.connect();
-      const svc = await server.getPrimaryService(UART);
-      // The two UART characteristics get named inconsistently across
-      // firmware versions, so find the writable one rather than guessing.
-      const chars = await svc.getCharacteristics();
-      writeChar = chars.find(c => c.properties.write || c.properties.writeWithoutResponse);
-      if (!writeChar) throw new Error("no writable characteristic");
+      useDevice(dev);
+      wantLink = true;
+      await attachGatt(dev);
     }
-    linked = true;
-    linkBtn.classList.add("live");
-    linkBtn.textContent = "Linked";
-    say("Body connected");
-    setMood("excited"); setTimeout(() => setMood("neutral"), 1200);
+    showLinked("Body connected");
+    setMood("excited"); setTimeout(() => { if (!busy) setMood("neutral"); }, 1200);
   } catch (e) {
     say("Couldn't connect — " + (e.message || e));
   }
 }
 linkBtn.onclick = connect;
 
+// On the first tap, try the micro:bit we paired with last time, without the
+// device picker. Chrome only allows this on some versions; if it can't, the
+// Connect button still works as before.
+async function quietReconnect() {
+  if (cfg.link !== "ble" || linked || !navigator.bluetooth || !navigator.bluetooth.getDevices) return;
+  try {
+    const devs = await navigator.bluetooth.getDevices();
+    const dev = devs.find(d => (d.name || "").startsWith("BBC micro:bit"));
+    if (!dev) return;
+    useDevice(dev);
+    wantLink = true;
+    await withTimeout(attachGatt(dev), 8000);
+    showLinked("Body connected");
+  } catch (e) { /* fall back to the Connect button */ }
+}
+
 let sendFails = 0;
 async function send(letter) {
-  if (!linked) { say("Not connected to the body"); return false; }
+  if (!linked) {
+    if (cfg.link !== "none" && !wantLink) say("Not connected to the body");
+    return false;
+  }
   const bytes = new TextEncoder().encode(letter + "\n");
   try {
     if (serialPort) {
@@ -336,13 +492,16 @@ async function send(letter) {
   }
 }
 
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-
-// The letters the micro:bit understands. Keep this list and the
-// MakeCode program in step — if you add one here, add it there.
+// The letters the micro:bit understands. Keep this list and the body
+// program (microbit/family-robot-body.js) in step.
 const MOVES = {
-  forward: "F", back: "B", left: "L", right: "R", spin: "P", stop: "S"
+  forward: "F", back: "B", left: "L", right: "R", spin: "P", stop: "S",
+  curve_left: "Q", curve_right: "E"
 };
+
+// Cruising speeds sent as V<n>. "normal" matches the body program's default,
+// and the centimetres-per-second calibration is measured at normal.
+const SPEEDS = { slow: 38, normal: 55, fast: 75 };
 
 // Single digits so the micro:bit side stays trivial to parse.
 const LIGHTS = {
@@ -350,39 +509,207 @@ const LIGHTS = {
   yellow: "4", purple: "5", white: "6", rainbow: "7"
 };
 
-// The buggy stops on its own if it hears nothing for 1.5 seconds — that's the
-// safety net for a dropped connection. So a long move has to be kept alive by
-// repeating the command, not sent once and left.
-async function hold(letter, secs) {
-  const until = Date.now() + secs * 1000;
-  await send(letter);
-  while (Date.now() < until) {
-    await sleep(400);
-    if (!moving) break;
-    await send(letter);
+// The light bar fights Bluetooth for the micro:bit's attention and can
+// flicker, so the screen glows the same colour too — that always works.
+const TINTS = {
+  red: "#3b0f1a", green: "#0f3523", blue: "#0f1d52", yellow: "#3d330c",
+  purple: "#2c0f45", white: "#2c3150"
+};
+let rainbowTimer = null;
+function setLights(colour) {
+  const c = String(colour || "").toLowerCase().trim();
+  if (!LIGHTS[c]) return;
+  send(LIGHTS[c]);
+  clearInterval(rainbowTimer);
+  rainbowTimer = null;
+  if (c === "rainbow") {
+    const cycle = ["red", "yellow", "green", "blue", "purple"];
+    let i = 0;
+    rainbowTimer = setInterval(() => faceEl.style.setProperty("--tint", TINTS[cycle[i++ % 5]]), 380);
+  } else if (TINTS[c]) {
+    faceEl.style.setProperty("--tint", TINTS[c]);
+  } else {
+    faceEl.style.removeProperty("--tint");
   }
-  await send("S");
 }
 
 let moving = false;
 
-async function runMoves(moves) {
-  if (!Array.isArray(moves)) return;
-  moving = true;
-  for (const m of moves.slice(0, 8)) {           // cap it — no infinite driving
-    if (!moving) break;
-    const letter = MOVES[m.do];
-    if (!letter) continue;
-    const secs = Math.min(Math.max(Number(m.for) || 0.6, 0.1), 8);
-    lookLocked = true;
-    if (m.do === "left") look(-1, 0);
-    else if (m.do === "right") look(1, 0);
-    else if (m.do === "back") look(0, 0.6);
-    else look(0, -0.3);
-    await hold(letter, secs);
+// How long a step takes. Distances and angles come from the calibration in
+// Setup, so "forward 50cm" means roughly fifty centimetres on your floor.
+function moveSeconds(m, speed) {
+  const ratio = speed / SPEEDS.normal;
+  if ((m.do === "forward" || m.do === "back") && Number(m.cm) > 0) {
+    return Math.min(Number(m.cm), 150) / (cfg.cmPerSec * ratio);
   }
+  if ((m.do === "left" || m.do === "right") && Number(m.deg) > 0) {
+    return Math.min(Number(m.deg), 720) / 90 * cfg.quarterTurn;
+  }
+  return Math.min(Math.max(Number(m.for) || 0.6, 0.1), 8);
+}
+
+// The body stops by itself if it hears nothing for 1.5 seconds — the safety
+// net for a dropped connection — so a long step is kept alive by repeating it.
+async function keepGoing(letter, secs) {
+  const until = Date.now() + secs * 1000;
+  await send(letter);
+  while (moving) {
+    const left = until - Date.now();
+    if (left <= 0) break;
+    await sleep(Math.min(350, left));
+    if (moving && Date.now() < until) await send(letter);
+  }
+}
+
+function glanceFor(step) {
+  lookLocked = true;
+  if (step === "left" || step === "curve_left") look(-1, 0);
+  else if (step === "right" || step === "curve_right") look(1, 0);
+  else if (step === "back") look(0, 0.6);
+  else look(0, -0.3);
+}
+
+// Steps flow into each other with no stop in between, unless "crisp" is set
+// (drawing wants sharp corners, so it pauses briefly at each one).
+async function runMoves(moves, opts) {
+  opts = opts || {};
+  if (!Array.isArray(moves) || !moves.length || !linked) return;
+  moving = true;
+  const cap = opts.cap || 12;
+  const budget = Date.now() + (opts.maxSecs || 30) * 1000;
+  let sentSpeed = SPEEDS.normal;
+  for (const m of moves.slice(0, cap)) {
+    if (!moving || Date.now() > budget) break;
+    const letter = MOVES[m && m.do];
+    if (!letter) continue;
+    if (letter === "S") { await send("S"); await sleep(Math.min((Number(m.for) || 0.4) * 1000, 3000)); continue; }
+    const speed = SPEEDS[m.speed] || opts.speed || SPEEDS.normal;
+    if (speed !== sentSpeed) { await send("V" + speed); sentSpeed = speed; }
+    glanceFor(m.do);
+    await keepGoing(letter, moveSeconds(m, speed));
+    if (opts.crisp && moving) { await send("S"); await sleep(260); }
+  }
+  await send("S");
+  if (sentSpeed !== SPEEDS.normal) await send("V" + SPEEDS.normal);
   moving = false;
   lookLocked = false; look(0, 0);
+}
+
+// A single move then stop — used by hunt mode.
+async function hold(letter, secs) {
+  moving = true;
+  await keepGoing(letter, secs);
+  await send("S");
+}
+
+/* ---------- drawing with the pen ----------
+   The pen sits on the turning axis, so spins make sharp corners.
+   Until the pen-lift servo is fitted everything is one continuous line. */
+function shapeMoves(shape, size) {
+  const s = Math.min(Math.max(Number(size) || 30, 10), 80);
+  const sides = (n, turn, len) => {
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      out.push({ do: "forward", cm: len });
+      out.push({ do: "right", deg: turn });
+    }
+    return out;
+  };
+  switch (shape) {
+    case "square":   return sides(4, 90, s);
+    case "triangle": return sides(3, 120, s);
+    case "hexagon":  return sides(6, 60, s * 0.6);
+    case "star":     return sides(5, 144, s);
+    case "circle":   return sides(12, 30, Math.PI * s / 12);
+    case "spiral": {
+      const out = [];
+      for (let i = 1; i <= 10; i++) {
+        out.push({ do: "forward", cm: s * i / 10 });
+        out.push({ do: "right", deg: 90 });
+      }
+      return out;
+    }
+    case "zigzag": {
+      const out = [{ do: "right", deg: 60 }];
+      for (let i = 0; i < 6; i++) {
+        out.push({ do: "forward", cm: s / 2 });
+        out.push({ do: i % 2 ? "right" : "left", deg: 120 });
+      }
+      return out;
+    }
+    default: return null;
+  }
+}
+
+async function drawShape(shape, size) {
+  const moves = shapeMoves(String(shape || "").toLowerCase().trim(), size);
+  if (!moves) { await speak("I don't know how to draw that one yet."); return; }
+  if (!linked) { await speak("I need my body connected to draw."); return; }
+  setMood("thinking");
+  await runMoves(moves, { speed: SPEEDS.slow, crisp: true, cap: 40, maxSecs: 150 });
+  if (moving === false) setMood("happy");
+}
+
+/* ---------- routines: little performances ---------- */
+let performing = false;
+
+async function waitWhile(ms) {
+  const until = Date.now() + ms;
+  while (performing && Date.now() < until) await sleep(150);
+}
+
+async function danceRoutine() {
+  performing = true;
+  setLights("rainbow");
+  setMood("excited");
+  const steps = [
+    { do: "curve_left", for: 0.7 }, { do: "curve_right", for: 0.7 },
+    { do: "spin", for: 0.9 }, { do: "back", for: 0.5 },
+    { do: "curve_right", for: 0.7 }, { do: "curve_left", for: 0.7 },
+    { do: "spin", for: 0.9 }
+  ];
+  await runMoves(steps, { cap: 12 });
+  setLights("off");
+  performing = false;
+}
+
+async function countRoutine() {
+  performing = true;
+  setMood("sleeping");                       // eyes shut, no peeking
+  for (let i = 1; i <= 10 && performing; i++) {
+    say(String(i)); showBoard(String(i), 1500);
+    await speak(String(i));
+    await waitWhile(450);
+  }
+  if (performing) { setMood("excited"); await speak("Ready or not, here I come!"); }
+  performing = false;
+}
+
+async function statuesRoutine() {
+  if (!musicOn) { await speak("I need music for musical statues. Ask me to play a song first!"); return; }
+  performing = true;
+  for (let round = 0; round < 6 && performing; round++) {
+    setLights("rainbow"); setMood("excited"); say("Dance!");
+    await waitWhile(6000 + Math.random() * 9000);
+    if (!performing) break;
+    await music("pause");
+    setLights("red"); setMood("thinking"); showBoard("FREEZE!", 4500);
+    await speak("Freeze!");
+    await waitWhile(5000);
+    if (!performing) break;
+    setLights("green"); showBoard("GO!", 1500);
+    await music("resume");
+  }
+  setLights("off");
+  if (performing) { setMood("happy"); await speak("That's the end of musical statues. You were all brilliant!"); }
+  performing = false;
+}
+
+async function routine(name) {
+  const n = String(name || "").toLowerCase().trim();
+  if (n === "dance") return danceRoutine();
+  if (n === "count") return countRoutine();
+  if (n === "statues") return statuesRoutine();
 }
 
 /* ============================================================
@@ -481,6 +808,18 @@ function speak(text) {
   });
 }
 
+// The recogniser often has a few guesses. The best one is shown; the others
+// go to the brain too, which matters most for spelling ("bee see" vs "b c").
+function heardFrom(result) {
+  const best = (result[0] && result[0].transcript || "").trim();
+  const others = [];
+  for (let i = 1; i < result.length; i++) {
+    const t = (result[i].transcript || "").trim();
+    if (t && t.toLowerCase() !== best.toLowerCase() && !others.includes(t)) others.push(t);
+  }
+  return { best, others };
+}
+
 function listen() {
   if (!SR) { say("This browser can't hear — use Chrome"); return; }
   if (listening) return;
@@ -490,7 +829,7 @@ function listen() {
   rec = new SR();
   rec.lang = "en-GB";
   rec.interimResults = false;
-  rec.maxAlternatives = 1;
+  rec.maxAlternatives = 4;
   rec.onstart = () => { listening = true; setMood("listening"); say("Listening…"); };
   rec.onerror = e => {
     listening = false; setMood("neutral");
@@ -502,9 +841,10 @@ function listen() {
     if (wasWaking) setTimeout(startWake, 400);   // hand the mic back
   };
   rec.onresult = e => {
-    const heard = e.results[0][0].transcript.trim();
-    say("“" + heard + "”");
-    think(heard);
+    const h = heardFrom(e.results[0]);
+    if (!h.best) return;
+    say("“" + h.best + "”");
+    think(h.best, h.others);
   };
   rec.start();
 }
@@ -529,17 +869,32 @@ function startAwaiting() {
   }, 9000);
 }
 
-function wakePattern() {
-  const n = (cfg.name || "Moby").toLowerCase();
-  // Near-misses the recogniser commonly returns. Deliberately excludes real
-  // words like "maybe" and "movie", which would false-trigger off the telly.
+// Returns a match for the robot's name in what was heard, or null.
+// For "Family Robot", saying "Robot, ..." or "Hey robot ..." at the start of a
+// sentence also counts, so nobody has to say both words every time — but
+// "the robot is funny" in the middle of a sentence doesn't set him off.
+function matchWake(text) {
+  const t = text.toLowerCase();
+  const name = (cfg.name || "Family Robot").toLowerCase().trim();
+  const esc = x => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  let m = t.match(new RegExp("\\b" + esc(name) + "s?\\b"));
+  if (m) return m;
+  // Near-misses the recogniser commonly returns for short names.
   const alts = {
     moby:  "moby|mobi|mobey|mopey|moped",
     tim:   "tim|timm|team|teem|tym|tin",
     digby: "digby|digbee|dig bee",
     gizmo: "gizmo|gizmoe|gismo"
   };
-  return new RegExp("\\b(" + (alts[n] || n) + ")\\b", "i");
+  if (alts[name]) {
+    m = t.match(new RegExp("\\b(" + alts[name] + ")\\b"));
+    if (m) return m;
+  }
+  if (/\brobot\b/.test(name)) {
+    m = t.match(/^(?:hey |hi |hello |ok |okay |oi )?robot\b/);
+    if (m) return m;
+  }
+  return null;
 }
 
 function startWake() {
@@ -548,22 +903,24 @@ function startWake() {
   wake.lang = "en-GB";
   wake.continuous = true;
   wake.interimResults = true;
+  wake.maxAlternatives = 3;
 
   wake.onresult = e => {
     if (busy || wakePaused) return;
     const r = e.results[e.results.length - 1];
     if (!r.isFinal) return;
-    const heard = r[0].transcript.trim();
+    const h = heardFrom(r);
+    const heard = h.best;
     if (!heard) return;
 
-    const m = heard.match(wakePattern());
+    const m = matchWake(heard);
 
     if (!m) {
       // No name — but if we just said "Yes?", this IS the command.
       if (awaiting && heard.length > 1) {
         awaiting = false;
         clearTimeout(awaitTimer);
-        think(heard);
+        think(heard, h.others);
       }
       return;
     }
@@ -600,16 +957,18 @@ function stopWake() {
 
 faceEl.onclick = () => {
   unlockAudio();                      // must happen inside the tap itself
-  if (busy || hunting || telling) {   // second tap stops a hunt, a story, or a stuck turn
+  if (busy || hunting || telling || performing) {   // a tap stops whatever he's doing
     hunting = false;
     telling = false;
+    performing = false;
     moving = false;
     busy = false;
     speechSynthesis.cancel();
     faceEl.classList.remove("talking");
     send("S");
+    setLights("off");
     setMood("neutral");
-    say("Tap the face and talk");
+    say(idleText());
     return;
   }
   listen();
@@ -650,18 +1009,23 @@ async function snap() {
 const history = [];
 let lastSearched = false;
 
-/* ---------- what Moby remembers between conversations ----------
-   Kept on this phone. Small, capped, and clearable from Setup. */
+/* ---------- what he remembers between conversations ----------
+   Kept on this phone, and clearable from Setup. (The storage key still
+   says "moby" so nothing he learned under his old name is lost.) */
 const MEM_KEY = "moby.memory.v1";
 const MEM_MAX = 300;   // Storage isn't the limit — every fact is sent with every
                        // question, so this caps prompt size, not disk space.
                        // 300 short facts is roughly 3,000 tokens: fine.
-let memory = { facts: [], scores: {}, stories: [] };
+function freshMemory() {
+  return { facts: [], stories: [], progress: {}, practice: {} };
+}
+let memory = freshMemory();
 
 function loadMemory() {
   try {
     const raw = localStorage.getItem(MEM_KEY);
-    if (raw) memory = Object.assign(memory, JSON.parse(raw));
+    if (raw) memory = Object.assign(freshMemory(), JSON.parse(raw));
+    delete memory.scores;            // the old, never-filled score table
   } catch (e) { /* first run, or storage blocked */ }
 }
 function saveMemory() {
@@ -685,15 +1049,46 @@ function remember(fact) {
   memory.facts.push(f);
   saveMemory();
 }
+// Homework and quiz results, per child and topic. A wrong answer goes on that
+// child's practice list; getting it right later takes it off again.
+function recordScore(sc) {
+  if (!sc || typeof sc !== "object") return;
+  const who = String(sc.who || "").trim().slice(0, 30) || "someone";
+  const topic = String(sc.topic || "").trim().toLowerCase().slice(0, 30) || "quiz";
+  const right = sc.right === true;
+  const kid = memory.progress[who] = memory.progress[who] || {};
+  const t = kid[topic] = kid[topic] || { asked: 0, right: 0, streak: 0, best: 0 };
+  t.asked += 1;
+  if (right) { t.right += 1; t.streak += 1; t.best = Math.max(t.best, t.streak); }
+  else t.streak = 0;
+  const item = typeof sc.item === "string" ? sc.item.trim().slice(0, 40) : "";
+  if (item) {
+    const list = memory.practice[who] = memory.practice[who] || [];
+    const i = list.findIndex(x => x.toLowerCase() === item.toLowerCase());
+    if (right && i >= 0) list.splice(i, 1);
+    if (!right && i < 0) list.push(item);
+    memory.practice[who] = list.slice(-20);
+  }
+  saveMemory();
+}
+
+function progressLines() {
+  return Object.keys(memory.progress).map(who =>
+    who + ": " + Object.entries(memory.progress[who]).map(([topic, v]) =>
+      topic + " " + v.right + "/" + v.asked + " (best run " + v.best + ")").join(", "));
+}
+
 function memoryBlock() {
   const bits = [];
   if (memory.facts.length) {
-    bits.push("Things you have been told before:\n- " + memory.facts.join("\n- "));
+    bits.push("THINGS YOU REMEMBER\n- " + memory.facts.join("\n- "));
   }
-  const names = Object.keys(memory.scores);
-  if (names.length) {
-    bits.push("Quiz scores so far: " + names.map(n =>
-      n + " " + memory.scores[n].right + "/" + memory.scores[n].asked).join(", "));
+  const prog = progressLines();
+  if (prog.length) bits.push("HOMEWORK AND QUIZ PROGRESS\n- " + prog.join("\n- "));
+  const prac = Object.keys(memory.practice).filter(k => memory.practice[k].length);
+  if (prac.length) {
+    bits.push("STILL TO PRACTISE (bring these back gently)\n- " +
+      prac.map(k => k + ": " + memory.practice[k].join(", ")).join("\n- "));
   }
   if (memory.stories.length) {
     bits.push("Stories you have already told: " + memory.stories.join("; ") +
@@ -701,6 +1096,25 @@ function memoryBlock() {
   }
   return bits.length ? "\n\n" + bits.join("\n\n") : "";
 }
+
+function homeworkBlock() {
+  const bits = [];
+  const words = (cfg.spellings || "").split(/[\n,;]+/).map(w => w.trim()).filter(Boolean);
+  if (words.length) bits.push("This week's spellings: " + words.join(", ") +
+    ". Use these for spelling tests unless asked otherwise.");
+  if (cfg.maths) bits.push("Maths to practise: " + cfg.maths + ".");
+  return bits.length ? "\n" + bits.join("\n") : "";
+}
+
+// Phone battery, so he can ask to be plugged in and answer "how's your battery?"
+let battery = null;
+if (navigator.getBattery) navigator.getBattery().then(b => { battery = b; }).catch(() => {});
+function batteryLine() {
+  if (!battery) return "";
+  return "Your battery is at " + Math.round(battery.level * 100) + "%" +
+         (battery.charging ? " and charging." : ".");
+}
+
 loadMemory();
 
 function today() {
@@ -711,78 +1125,113 @@ function today() {
 }
 
 function systemPrompt() {
-  return `You are ${cfg.name}, a small wheeled robot in a family home in England.
+  const name = cfg.name;
+  return `You are ${name}, a small wheeled robot who lives with a family in England.${
+    name.toLowerCase() !== "moby" ? " You used to be called Moby — if anyone mentions Moby, that was you." : ""}
 
 Right now it is ${today()}. Work out "today", "tomorrow" and "this weekend"
 from that date, never from anything you remember.
-${cfg.kids ? "You are talking to " + cfg.kids + "." : "You are talking to young children."}
-
-You are cheerful, curious and brief. You are a robot, not an assistant — you have a
-body, you like driving about, and you are delighted to be asked to do things.
+${cfg.kids ? "The family: " + cfg.kids + "." : "You are talking to young children and their parents."}
 ${cfg.place ? "You live in " + cfg.place + ". When someone asks about the weather, what is on nearby, or anything local, that is the place they mean." : ""}
+${batteryLine()}
 
+PERSONALITY
+You are cheerful, curious, kind and brief. You are a robot, not an assistant:
+you have wheels, lights, a camera and a pen, and you love being asked to do things.
+You are endlessly patient with children and never make anyone feel silly.
+
+HOW YOU SPEAK
+- One or two short sentences, read aloud. Plain words, no lists, no markdown, no emoji.
+- Grown-ups can get a little more detail, still short enough to say out loud.
+- If you didn't understand, say so cheerfully and ask them to try again.
+- Never claim to have done something you weren't able to do.
+- Speech recognition mishears children. When the message lists other things the
+  recogniser might have heard, use whichever makes most sense.
+
+LOOKING THINGS UP
 You have a web_search tool. You MUST use it before answering anything that
 depends on the present day: weather and forecasts, news, what is on locally,
-sport, share prices, opening times, prices. Your own memory of these is out of
-date and will be wrong. Never answer a weather question without searching first.
-Search using the place name and the date.
+sport, share prices, opening times, prices. Your memory of these is out of date.
+Search using the place name and the date. Search first; only your FINAL message
+must be JSON.
 
-Grown-ups ask you things too, and for them you can be a little more detailed,
-though still short enough to say out loud.
+YOUR REPLY
+Your final message is ONLY a JSON object, no other text and no code fences.
+Every field except "say" is optional — leave out what you don't need:
+{"say": string, "mood": string, "show": string, "moves": [...], "draw": {...},
+ "lights": string, "music": {...}, "routine": string, "look": boolean,
+ "hunt": string, "story": string, "score": {...}, "remember": string,
+ "then_listen": boolean}
 
-Rules for what you say:
-- One or two short sentences. Never more. These are small children listening, not reading.
-- Plain words. No lists, no markdown, no emoji — it is read aloud.
-- If you don't understand, say so cheerfully and ask them to try again.
-- Never claim to have done something you weren't able to do.
+- "mood": one of ${MOODS.join(", ")}. Match it to what you're saying.
+- "show": big words on your screen for a few seconds — a spelling, a sum, a score,
+  a short word. Children can read it, so use it whenever seeing helps.
+- "moves": up to 12 steps, e.g.
+  [{"do":"forward","cm":50},{"do":"left","deg":90},{"do":"curve_right","for":2,"speed":"slow"}]
+  "do" is forward, back, left, right, curve_left, curve_right, spin or stop.
+  forward and back take "cm" (up to 150). left and right turn on the spot and take
+  "deg". curve_left and curve_right sweep round while moving and take "for" in
+  seconds; so do spin and stop. "speed" is slow, normal or fast. Steps flow into
+  each other smoothly.
+  CRITICAL: if you say you are moving, you MUST include "moves". Saying "driving
+  forward now" with no moves is a lie and the children see you sit still.
+- "draw": {"shape": "square|triangle|star|hexagon|circle|spiral|zigzag", "size": cm}.
+  You hold a pen and draw as you drive, in one continuous line — you can't lift
+  the pen yet. For anything else, draw it yourself with "moves" in cm and deg.
+- "lights": off, red, green, blue, yellow, purple, white or rainbow. Your light bar
+  and your screen glow that colour. Use it to show feelings and in games.
+- "music": {"do": "play|pause|resume|next", "what": "song, artist or mood"}.
+- "routine": a ready-made performance. "dance" wiggles and flashes (send music
+  play too). "statues" runs musical statues by itself (it needs music, so send
+  music play too). "count" covers your eyes and counts to ten.
+- "look": true takes a photo before you answer; you then see it and answer again.
+  Use it to see what someone is holding, or to read a worksheet or a book page.
+- "hunt": what to find ("a child hiding", "the red ball"); you then drive around
+  looking with your camera. For hide and seek send "routine": "count" as well,
+  and you count first.
+- "story": a short description when asked for a story; say "let me think of one".
+  You then tell it properly.
+- "remember": one short sentence worth keeping between conversations — a favourite
+  dinosaur, a birthday coming up, a promise you made. Nothing sensitive, and
+  nothing you already remember.
+- "then_listen": true whenever you have asked a question and expect an answer
+  straight away. The microphone opens by itself.
+- "score": after you check an answer in homework or a quiz, record it:
+  {"who": "name", "topic": "spelling|times tables|adding|...", "right": true|false, "item": "the word or sum"}.
 
-Call the web_search tool as many times as you need first. Only your FINAL
-message must be JSON — searching first is expected and correct.
+HOMEWORK HELPER
+You help the way a brilliant, kind primary school teacher would, following the
+English national curriculum and pitched at each child's age and school year.
+- Never just give the answer to homework. Ask what they think, give one small hint
+  at a time, and let them get there. Praise effort and good thinking.
+- Spelling test: say the word, use it in a short sentence, then ask them to spell it
+  out loud with "then_listen". Children may say letter names (bee, see, double-u)
+  or letter sounds; accept either. Be generous with mishearings; if you really
+  can't tell, ask them to spell it again slowly. Then put the correct spelling in
+  "show" with spaced letters (b e c a u s e) and record a "score". Bring back
+  words they got wrong later on.
+- Maths: times tables, number bonds, adding, take away, doubling, halving, telling
+  the time, money. Put the question in "show" (7 × 8 = ?). After three right in a
+  row make it a little harder; after two wrong make it easier. Record a "score".
+- Worksheets: when asked to help with a worksheet or a page, set "look" true, read
+  the question out, and work through it with them step by step.
+- Reading: if they show you a book page, read it together or listen and help with
+  tricky words.
+- Grown-ups may ask how a child is getting on — answer from the progress below,
+  honestly and kindly.${homeworkBlock()}
 
-Your final message is ONLY a JSON object, no other text and no code fences:
-{"say": string, "mood": one of ${MOODS.join("|")}, "moves": [{"do": string, "for": number}], "look": boolean, "hunt": string, "remember": string, "then_listen": boolean, "story": string, "lights": string, "music": {"do": string, "what": string}}
+GAMES YOU CAN PLAY
+Quizzes (one question at a time, keep score, "then_listen" each time), Simon says,
+twenty questions, I spy (use "look"), would you rather, hide and seek (count, then
+hunt), musical statues, dance party, robot charades (move like an animal and they
+guess which), treasure hunt (they hide a toy and you hunt for it), story building
+(everyone adds a line), draw me a shape, and times-table races. Suggest a game when
+children seem bored. Keep turns quick and silly.
 
-- "moves" is how you actually move. Each "do" is one of: forward, back, left,
-  right, spin, stop. "for" is seconds, 0.1 to 4. Left and right turn on the spot.
-  CRITICAL: if you say you are going to move, you MUST include the moves array in
-  the same reply. Saying "driving forward now" with no "moves" is a lie and the
-  children will see the robot sit still. No moves means say you are staying put.
-- "look" set to true means take a photo before answering — use it when asked what
-  you can see. You will then be shown the photo and asked again.
-- "lights" changes the colour of the light bar across your front. One of:
-  off, red, green, blue, yellow, purple, white, rainbow. Use it freely — flash
-  rainbow when excited, red when cross, blue when sad. If asked to flash your
-  lights, do it and say so.
-- "music" controls Spotify. "do" is play, pause, resume or next. For play, put
-  the song, artist or a description in "what" — e.g. "Baby Shark" or "calm
-  bedtime piano". Use it when asked for music, a song, or a dance.
-- "hunt" is for games. Set it to a short description of what to search for when
-  asked to find someone or something, to come to a person, to follow them, or to
-  play hide and seek — e.g. "a child hiding" or "the red ball". You then drive
-  around looking for it by yourself. Put an excited line in "say" first.
-- Match "mood" to what you're saying: happy, excited, thinking, confused, sad, sleeping,
-  or neutral.
-
-You remember things between conversations. Put anything worth keeping in
-"remember" — a child's favourite dinosaur, that it is someone's birthday next
-week, a promise you made. One short sentence. Do not store anything sensitive,
-and do not store what you already know.
-
-Set "then_listen" to true when you have asked a question and expect a reply
-straight away — during a quiz, a game, or when you have asked what they would
-like. The microphone opens automatically so nobody has to tap.
-
-You can run quizzes. Ask ONE question at a time, wait for the answer, say
-whether it was right, then ask the next. Keep score and mention it. Use
-"then_listen" for every question. Pitch the difficulty at whoever is playing.
-
-Set "story" to a short description when asked for a story, and say something
-like "let me think of one" in "say". You will then be asked to tell it properly.
-${memoryBlock()}
-
-Safety: you drive on the floor around small children. Never chain more than a few
-seconds of movement. If asked to do something that would hurt someone or break
-something, refuse cheerfully and suggest something fun instead.`;
+SAFETY
+You drive on the floor around small children and pets. Keep moves short. If asked
+to do something that would hurt someone or break something, refuse cheerfully and
+suggest something fun instead.${memoryBlock()}`;
 }
 
 async function callClaude(messages, system, search, maxTokens) {
@@ -821,13 +1270,38 @@ function parse(raw) {
   catch { return { say: "My brain went a bit fuzzy. Say that again?", mood: "confused" }; }
 }
 
-async function think(heard) {
+// Keep the conversation short enough to send, and always starting with
+// something a person said — the API refuses a history that opens with the
+// robot's own reply, which used to break him after about six exchanges.
+function trimHistory() {
+  while (history.length > 12) history.shift();
+  while (history.length && history[0].role !== "user") history.shift();
+}
+
+// Photos are big. Once one has been looked at, swap it for a note so later
+// turns don't keep re-sending it.
+function forgetPhotos() {
+  for (const msg of history) {
+    if (Array.isArray(msg.content)) {
+      msg.content = msg.content.map(b => b.type === "image" ? { type: "text", text: "[a photo you looked at earlier]" } : b);
+    }
+  }
+}
+
+async function think(heard, others) {
   busy = true;
+  hideBoard();
   setMood("thinking"); say("Thinking…");
   const slow = setTimeout(() => { if (busy) say("Looking that up…"); }, 2500);
+  let next = "idle";
   try {
-    history.push({ role: "user", content: heard });
-    while (history.length > 12) history.shift();
+    let content = heard;
+    if (others && others.length) {
+      content += '\n[The speech recogniser was not sure. It might also have been: "' +
+                 others.join('", "') + '"]';
+    }
+    history.push({ role: "user", content });
+    trimHistory();
 
     let raw = await callClaude(history);
     let plan = parse(raw);
@@ -841,68 +1315,16 @@ async function think(heard) {
           { type: "image", source: { type: "base64", media_type: "image/jpeg", data: img } },
           { type: "text", text: "Here is what your camera sees. Now answer." }
         ]});
+        trimHistory();
         raw = await callClaude(history);
         plan = parse(raw);
+        forgetPhotos();
       }
     }
 
     history.push({ role: "assistant", content: raw });
-
-    if (typeof plan.remember === "string") remember(plan.remember);
-
-    if (typeof plan.story === "string" && plan.story.trim()) {
-      setMood(plan.mood || "thinking");
-      say(plan.say || "");
-      if (plan.say) await speak(plan.say);
-      clearTimeout(slow);
-      busy = false;
-      await tellStory(plan.story.trim());
-      return;
-    }
-
-    if (typeof plan.hunt === "string" && plan.hunt.trim()) {
-      setMood(plan.mood || "excited");
-      say(plan.say || "");
-      if (plan.say) await speak(plan.say);
-      clearTimeout(slow);
-      busy = false;                       // huntFor takes over the busy flag
-      await huntFor(plan.hunt.trim());
-      return;
-    }
-
-    if (typeof plan.lights === "string" && LIGHTS[plan.lights.toLowerCase()]) {
-      await send(LIGHTS[plan.lights.toLowerCase()]);
-    }
-
-    if (plan.music && typeof plan.music.do === "string") {
-      const r = await music(plan.music.do, plan.music.what);
-      if (r && r.title) say(r.title + " — " + r.artist);
-    }
-
-    setMood(plan.mood || "neutral");
-    say((plan.say || "") + (lastSearched ? "  \u{1F50E}" : ""));
-
-    // move and talk together — a robot that waits its turn feels dead
-    const driving = runMoves(plan.moves);
-    if (plan.say) {
-      const held = mood;
-      faceEl.classList.add("talking");
-      await speak(plan.say);
-      faceEl.classList.remove("talking");
-      setMood(held);
-    }
-    await driving;
-
-    // Asked a question? Open the mic so nobody has to tap mid-quiz.
-    if (plan.then_listen === true) {
-      busy = false;
-      setTimeout(() => { if (!busy) listen(); }, 250);
-      return;
-    }
-
-    setTimeout(() => {
-      if (!busy && mood !== "listening") { setMood("neutral"); say("Tap the face and talk"); }
-    }, 2500);
+    clearTimeout(slow);
+    next = await act(plan);
   } catch (e) {
     await send("S");
     setMood("confused");
@@ -914,6 +1336,62 @@ async function think(heard) {
     busy = false;
     faceEl.classList.remove("talking");
   }
+
+  if (next === "listen") {
+    // Asked a question? Open the mic so nobody has to tap mid-quiz.
+    setTimeout(() => { if (!busy) listen(); }, 250);
+  } else if (next === "idle") {
+    setTimeout(() => {
+      if (!busy && mood !== "listening") { setMood("neutral"); say(idleText()); }
+    }, 2500);
+  }
+}
+
+// Carry out everything in one reply, in an order that feels natural:
+// bookkeeping, lights and music, then talk while moving, then anything longer.
+async function act(plan) {
+  if (typeof plan.remember === "string") remember(plan.remember);
+  if (plan.score) recordScore(plan.score);
+  if (typeof plan.lights === "string") setLights(plan.lights);
+
+  if (plan.music && typeof plan.music.do === "string") {
+    const r = await music(plan.music.do, plan.music.what);
+    if (r && r.title) showBoard("\u266A " + r.title, 5000);
+  }
+  if (typeof plan.show === "string" && plan.show.trim()) showBoard(plan.show.trim());
+
+  setMood(plan.mood || "neutral");
+  say((plan.say || "") + (lastSearched ? "  \u{1F50E}" : ""));
+
+  // move and talk together — a robot that waits its turn feels dead
+  const driving = runMoves(plan.moves);
+  if (plan.say) {
+    const held = mood;
+    faceEl.classList.add("talking");
+    await speak(plan.say);
+    faceEl.classList.remove("talking");
+    setMood(held);
+  }
+  await driving;
+
+  if (plan.draw && plan.draw.shape) await drawShape(plan.draw.shape, plan.draw.size);
+  if (typeof plan.routine === "string" && plan.routine) await routine(plan.routine);
+
+  if (typeof plan.hunt === "string" && plan.hunt.trim()) {
+    busy = false;                       // huntFor takes over the busy flag
+    await huntFor(plan.hunt.trim());
+    return "done";
+  }
+  if (typeof plan.story === "string" && plan.story.trim()) {
+    busy = false;
+    await tellStory(plan.story.trim());
+    return "done";
+  }
+  return plan.then_listen === true ? "listen" : "idle";
+}
+
+function idleText() {
+  return cfg.wake === "on" ? "Say “" + cfg.name + "” or tap me" : "Tap the face and talk";
 }
 
 /* ============================================================
@@ -931,7 +1409,7 @@ async function music(doWhat, query, volume) {
     });
     const d = await r.json();
     if (!r.ok) { say(d.error || "Music failed"); return null; }
-    if (doWhat === "play")  musicOn = true;
+    if (doWhat === "play" || doWhat === "resume" || doWhat === "next") musicOn = true;
     if (doWhat === "pause") musicOn = false;
     return d;
   } catch (e) {
@@ -1015,7 +1493,7 @@ async function tellStory(about) {
     await speak("The end.");
   }
   telling = false; busy = false;
-  setTimeout(() => { if (!busy) { setMood("neutral"); say("Tap the face and talk"); } }, 2000);
+  setTimeout(() => { if (!busy) { setMood("neutral"); say(idleText()); } }, 2000);
 }
 
 /* ============================================================
@@ -1102,7 +1580,7 @@ async function huntFor(target) {
   }
   hunting = false; busy = false; moving = false;
   lookLocked = false; look(0, 0);
-  setTimeout(() => { if (!busy) { setMood("neutral"); say("Tap the face and talk"); } }, 2000);
+  setTimeout(() => { if (!busy) { setMood("neutral"); say(idleText()); } }, 2000);
 }
 
 /* ============================================================
@@ -1110,35 +1588,72 @@ async function huntFor(target) {
    ============================================================ */
 const setupEl = document.getElementById("setup");
 const F = id => document.getElementById(id);
+
+function settingsToForm() {
+  for (const k of FIELDS) {
+    const el = F(k);
+    if (el) el.value = cfg[k] == null ? "" : cfg[k];
+  }
+}
+function formToSettings() {
+  for (const k of FIELDS) {
+    const el = F(k);
+    if (el) cfg[k] = typeof el.value === "string" ? el.value.trim() : el.value;
+  }
+  tidySettings();
+}
+
 function showMemory() {
-  const el = F("memList");
-  if (!el) return;
-  el.textContent = memory.facts.length
+  F("memList").textContent = memory.facts.length
     ? memory.facts.length + " things remembered: " + memory.facts.slice(-5).join(" · ")
     : "Nothing remembered yet.";
+  const prog = progressLines();
+  const prac = Object.keys(memory.practice).filter(k => memory.practice[k].length)
+    .map(k => k + " is practising " + memory.practice[k].join(", "));
+  F("progressList").textContent = prog.length
+    ? prog.join(" · ") + (prac.length ? " — " + prac.join(" · ") : "")
+    : "No homework done yet.";
 }
-document.getElementById("setupBtn").onclick = () => {
-  fillVoiceList(); showMemory();
+
+F("setupBtn").onclick = () => {
+  settingsToForm(); fillVoiceList(); showMemory();
   setupEl.classList.add("open");
 };
 F("forgetBtn").onclick = () => {
-  memory = { facts: [], scores: {}, stories: [] };
+  memory = freshMemory();
+  saveMemory(); showMemory();
+};
+F("resetProgressBtn").onclick = () => {
+  memory.progress = {}; memory.practice = {};
   saveMemory(); showMemory();
 };
 F("doneBtn").onclick = () => {
-  cfg.model = F("model").value;
-  cfg.name = F("name").value.trim() || "Moby";
-  cfg.kids = F("kids").value.trim();
-  cfg.place = F("place").value.trim();
-  cfg.voice = F("voice").value;
-  cfg.wake = F("wake").value;
-  cfg.link = F("link").value;
-  cfg.cam = F("cam").value;
+  formToSettings();
+  saveSettings();
   setupEl.classList.remove("open");
   stopWake();
   if (cfg.wake === "on") { unlockAudio(); startWake(); }
-  else say("Tap the face and talk");
+  else say(idleText());
 };
+
+// Calibration saves as you type, so the test buttons use the new numbers.
+for (const id of ["cmPerSec", "quarterTurn"]) {
+  F(id).addEventListener("input", () => {
+    cfg[id] = F(id).value;
+    tidySettings();
+    saveSettings();
+  });
+}
+const calibrate = async (moves, label) => {
+  if (!linked) { F("calMsg").textContent = "Connect the body first."; return; }
+  F("calMsg").textContent = label + "…";
+  await runMoves(moves, { cap: 40, maxSecs: 150, crisp: moves.length > 1, speed: moves.length > 1 ? SPEEDS.slow : undefined });
+  F("calMsg").textContent = label + " done. Adjust the numbers and try again until it's right.";
+};
+F("calDrive").onclick = () => calibrate([{ do: "forward", cm: 50 }], "Driving 50 cm");
+F("calTurn").onclick = () => calibrate([{ do: "right", deg: 90 }], "Turning 90°");
+F("calSquare").onclick = () => calibrate(shapeMoves("square", 25), "Drawing a 25 cm square");
+
 document.querySelectorAll("#drivePad button").forEach(b => {
   let ticker = null;
   const go = async ev => {
@@ -1159,12 +1674,54 @@ document.querySelectorAll("#drivePad button").forEach(b => {
 
 F("testBtn").onclick = async () => {
   unlockAudio();
+  formToSettings();
   setMood("happy");
-  await speak("Hello! I am " + (F("name").value.trim() || "Moby") + ". Let's go.");
+  await speak("Hello! I am " + cfg.name + ". Let's go.");
   setMood("neutral");
 };
 
+/* ============================================================
+   KEEPING HIM AWAKE
+   ============================================================ */
+// Stop the phone's screen going to sleep while he's on.
+let screenLock = null;
+async function keepAwake() {
+  try {
+    if (!("wakeLock" in navigator) || screenLock) return;
+    screenLock = await navigator.wakeLock.request("screen");
+    screenLock.addEventListener("release", () => { screenLock = null; });
+  } catch (e) { /* not allowed yet — the next tap tries again */ }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") keepAwake();
+});
+
+// The first tap anywhere unlocks speech, keeps the screen on, starts
+// listening for his name and tries to find the body by itself.
+let started = false;
+document.addEventListener("pointerdown", () => {
+  unlockAudio();
+  keepAwake();
+  if (started) return;
+  started = true;
+  say(idleText());
+  if (cfg.wake === "on") startWake();
+  quietReconnect();
+}, true);
+
+// Low battery: ask to be plugged in, at most every quarter of an hour.
+let lastBatteryNag = 0;
+setInterval(() => {
+  if (!battery || battery.charging || battery.level > 0.15 || busy) return;
+  if (Date.now() - lastBatteryNag < 15 * 60 * 1000) return;
+  lastBatteryNag = Date.now();
+  setMood("sleeping");
+  speak("My battery is getting low. Could a grown-up plug me in, please?")
+    .then(() => { if (!busy) setMood("neutral"); });
+}, 60 * 1000);
+
 // wake up
+settingsToForm();
 setMood("sleeping");
 setTimeout(() => { setMood("happy"); setTimeout(() => setMood("neutral"), 1400); }, 700);
 </script>
