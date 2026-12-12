@@ -1,6 +1,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta charset="utf-8">
 <title>Family Robot</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0d1030">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
 <style>
   :root {
     --ground: #0d1030;
@@ -1696,12 +1700,23 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") keepAwake();
 });
 
+// Fill the whole screen: no browser bar, no status bar. Browsers only allow
+// this from a tap, so every tap asks again in case it was swiped away.
+// Taps inside Setup don't, so the keyboard isn't fighting full screen.
+function goFullscreen() {
+  const el = document.documentElement;
+  if (document.fullscreenElement || !el.requestFullscreen) return;
+  if (setupEl.classList.contains("open")) return;
+  el.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
+}
+
 // The first tap anywhere unlocks speech, keeps the screen on, starts
 // listening for his name and tries to find the body by itself.
 let started = false;
 document.addEventListener("pointerdown", () => {
   unlockAudio();
   keepAwake();
+  goFullscreen();
   if (started) return;
   started = true;
   say(idleText());
