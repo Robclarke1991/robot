@@ -450,7 +450,7 @@ async function reconnect() {
   if (drops.length >= 3) {
     drops.length = 0;
     say("I keep losing my body — try fresh batteries in the buggy");
-    if (!busy) speak("I keep losing my wheels. Could a grown-up put fresh batteries in my buggy?");
+    if (state === "idle") speak("I keep losing my wheels. Could a grown-up put fresh batteries in my buggy?");
   }
   for (const wait of [400, 1000, 2000, 3500, 6000, 9000, 12000]) {
     if (!wantLink || !bleDevice || linked) return;
@@ -544,10 +544,11 @@ async function sendNow(letter) {
       const w = serialPort.writable.getWriter();
       await w.write(bytes); w.releaseLock();
     } else if (writeChar) {
-      if (writeChar.properties.writeWithoutResponse)
-        await writeChar.writeValueWithoutResponse(bytes);
-      else
-        await writeChar.writeValue(bytes);
+      // Android occasionally never finishes a write. Give up after 1.5 s so
+      // one stuck write can't block every command after it.
+      await withTimeout(writeChar.properties.writeWithoutResponse
+        ? writeChar.writeValueWithoutResponse(bytes)
+        : writeChar.writeValue(bytes), 1500);
     } else {
       say("No writable channel found"); return false;
     }
@@ -797,7 +798,6 @@ async function routine(name) {
    EARS AND MOUTH
    ============================================================ */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, listening = false;
 
 // iOS will not speak unless the speech engine has been started from a real
 // tap at least once. So the first time the user touches anything, we play a
@@ -805,16 +805,16 @@ let rec = null, listening = false;
 // A quick two-note chime: "I'm listening". Much faster than saying "Yes?",
 // so the microphone can open before people start talking.
 let audioCtx = null;
-function chime() {
+function chime(soft) {
   try {
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === "suspended") audioCtx.resume();
     const t = audioCtx.currentTime;
-    [[660, 0], [990, 0.09]].forEach(([f, at]) => {
+    (soft ? [[880, 0]] : [[660, 0], [990, 0.09]]).forEach(([f, at]) => {
       const o = audioCtx.createOscillator(), g = audioCtx.createGain();
       o.type = "sine"; o.frequency.value = f;
       g.gain.setValueAtTime(0.0001, t + at);
-      g.gain.exponentialRampToValueAtTime(0.25, t + at + 0.015);
+      g.gain.exponentialRampToValueAtTime(soft ? 0.12 : 0.25, t + at + 0.015);
       g.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.12);
       o.connect(g).connect(audioCtx.destination);
       o.start(t + at); o.stop(t + at + 0.13);
@@ -914,13 +914,12 @@ function speakOnce(text, voice, waitForStart) {
 // While he talks, the always-on microphone is switched off. On Android an
 // open microphone can silence the phone's own voice, and it also stops him
 // hearing himself. It comes back on as soon as he's finished.
-let micHeldForSpeech = false;
-
 let lastVoiceUsed = "";
+let lastSaid = "", lastSaidAt = 0;
 async function speak(text) {
   if (!text) return true;
-  wakePaused = true;
-  if (wakeRunning) { micHeldForSpeech = true; stopWake(); }
+  lastSaid = text; lastSaidAt = Date.now();
+  await withMic(micRelease);
   let ok = false;
   try {
     if (speechSynthesis.speaking || speechSynthesis.pending) {
@@ -940,11 +939,7 @@ async function speak(text) {
     }
     if (!ok) say("I can't make a sound — check the phone's media volume, then tap Setup → Test voice");
   } finally {
-    wakePaused = false;
-    if (micHeldForSpeech) {
-      micHeldForSpeech = false;
-      setTimeout(() => { if (!listening && !wakeRunning) startWake(true); }, 350);
-    }
+    if (state === "idle") startWake();      // e.g. a battery reminder while waiting
   }
   return ok;
 }
@@ -971,71 +966,53 @@ function looksCutOff(text) {
   return words.length === 0 || (words.length <= 2 && words.every(w => STARTERS.has(w)));
 }
 
-// One-shot listening: waits for the end of the whole sentence, unlike the
-// always-on name listener, which on Android cuts off after a word or two.
-// "prefix" is anything already heard (e.g. "what's" straight after his name).
-function listen(prefix, retried) {
-  if (!SR) { say("This browser can't hear — use Chrome"); return; }
-  if (listening) return;
-  prefix = (prefix || "").trim();
-  // Only one thing can hold the mic. Park the always-on listener first.
-  const wasWaking = wakeRunning;
-  stopWake();
-  rec = new SR();
-  rec.lang = "en-GB";
-  rec.continuous = false;
-  rec.interimResults = false;
-  rec.maxAlternatives = 4;
-  let got = false;
-  rec.onstart = () => { listening = true; setMood("listening"); say(prefix ? "“" + prefix + "…”" : "Listening…"); };
-  rec.onerror = e => {
-    listening = false;
-    if (e.error === "no-speech" && prefix && !looksCutOff(prefix)) return;   // onend sends what we had
-    setMood("neutral");
-    say(e.error === "not-allowed" ? "Microphone blocked — allow it in Chrome"
-      : e.error === "no-speech" ? "I didn't hear anything — tap me or say my name"
-      : "Didn't catch that — tap and try again");
-  };
-  rec.onend = () => {
-    listening = false;
-    // Heard the start of a question after his name, then silence: use it.
-    if (!got && prefix && !looksCutOff(prefix) && !busy) { think(prefix); return; }
-    if (wasWaking || cfg.wake === "on") setTimeout(() => startWake(true), 400);   // hand the mic back
-  };
-  rec.onresult = e => {
-    got = true;
-    const h = heardFrom(e.results[0]);
-    const best = ((prefix ? prefix + " " : "") + (h.best || "")).trim();
-    if (!best) return;
-    if (looksCutOff(best) && !retried) {
-      // "can…" and nothing else: they're still talking. Keep listening.
-      listening = false;
-      say("“" + best + "…”");
-      setTimeout(() => listen(best, true), 60);
-      return;
-    }
-    const others = h.others.map(o => ((prefix ? prefix + " " : "") + o).trim());
-    say("“" + best + "”");
-    think(best, others);
-  };
-  listening = true;                    // claim the mic now, before anything else grabs it
-  try { rec.start(); } catch (e) { listening = false; }
-  // If the recogniser never reports back, don't leave the mic stuck as "busy".
-  const me = rec;
-  setTimeout(() => {
-    if (rec === me && listening) {
-      try { me.abort(); } catch (e) {}
-      listening = false;
-      if (cfg.wake === "on" && !wakeRunning) startWake(true);
-    }
-  }, 15000);
+/* ============================================================
+   THE CONVERSATION
+   A conversation is a loop: listen, think, answer, listen again —
+   no name needed in between — until nobody replies. Then he goes
+   back to waiting for his name or a tap.
+
+   Everything that uses the microphone goes through MIC, one thing
+   at a time. On Android a listener keeps hold of the mic for a
+   moment after it's told to stop, and starting the next one too
+   soon makes it fail — the main reason he used to go deaf.
+   ============================================================ */
+
+// What he's doing: idle (waiting for his name or a tap), listening,
+// thinking, answering (talking and moving), or busy with a longer activity.
+let state = "idle";
+let listening = false;            // true while a one-shot listener is open
+let convId = 0;                   // bumped to cancel whatever conversation is running
+
+const MIC = { rec: null, kind: "", ended: null };
+let micLock = Promise.resolve();
+function withMic(fn) {
+  const p = micLock.then(fn, fn);
+  micLock = p.catch(() => {});
+  return p;
 }
 
-// ---------- always-on listening for its name ----------
-// One continuous recogniser sits running. When it hears the robot's name it
-// treats whatever follows as the command. Short names get misheard a lot, so
-// we accept the obvious near-misses too.
-let wake = null, wakeRunning = false, wakePaused = false;
+function newRecogniser(kind) {
+  const r = new SR();
+  r.lang = "en-GB";
+  r.frEnded = new Promise(res => { r.frMarkEnded = res; });
+  MIC.rec = r; MIC.kind = kind;
+  return r;
+}
+
+// Stop whatever is listening and wait until the mic is really free.
+async function micRelease() {
+  const r = MIC.rec;
+  if (!r) return;
+  MIC.rec = null; MIC.kind = "";
+  try { r.abort(); } catch (e) { try { r.stop(); } catch (e2) {} }
+  await Promise.race([r.frEnded, sleep(1200)]);
+  await sleep(120);               // Android needs a beat after "end" before the next start
+}
+
+/* ---------- waiting for his name ---------- */
+let wakeFails = 0, wakeBackoff = 0;
+let nameSeenAt = 0, nameTimer = null;
 
 // Returns a match for the robot's name in what was heard, or null.
 // For "Family Robot", saying "Robot, ..." or "Hey robot ..." at the start of a
@@ -1064,85 +1041,221 @@ function matchWake(text) {
   }
   return null;
 }
-
-function startWake(quiet) {
-  if (!SR || cfg.wake !== "on" || wakeRunning || listening) return;
-  const me = new SR();
-  wake = me;
-  wake.lang = "en-GB";
-  wake.continuous = true;
-  wake.interimResults = true;
-  wake.maxAlternatives = 3;
-
-  // This listener only has one job: notice his name. As soon as it does, it
-  // chimes and hands over to the one-shot listener, which hears the whole
-  // sentence properly. A full command said in one breath ("Robot, draw a
-  // star") is acted on straight away.
-  wake.onresult = e => {
-    if (busy || wakePaused || listening) return;
-    const r = e.results[e.results.length - 1];
-    const h = heardFrom(r);
-    const heard = h.best;
-    if (!heard) return;
-    const m = matchWake(heard);
-    if (!m) return;
-
-    const after = heard.slice(heard.toLowerCase().indexOf(m[0].toLowerCase()) + m[0].length)
-                       .replace(/^[\s,.!?-]+/, "").trim();
-    if (!r.isFinal && !after) {
-      // Just heard the name, still mid-flow: perk up, and let the final result decide.
-      setMood("listening");
-      return;
-    }
-    stopWake();
-    if (r.isFinal && after.split(/\s+/).length >= 3 && !looksCutOff(after)) {
-      think(after, h.others.map(o => {
-        const mm = matchWake(o);
-        return mm ? o.slice(o.toLowerCase().indexOf(mm[0].toLowerCase()) + mm[0].length).replace(/^[\s,.!?-]+/, "").trim() : o;
-      }).filter(Boolean));
-      return;
-    }
-    // Name alone, or the start of a sentence: chime, then listen properly.
-    setMood("listening");
-    chime();
-    setTimeout(() => listen(after), 140);
-  };
-
-  // Recognition sessions time out on their own. Restart unless we stopped it,
-  // and only if this is still the current listener (an old one ending late
-  // must not start a second listener alongside the new one).
-  wake.onend = () => { if (wakeRunning && wake === me) { try { me.start(); } catch (e) {} } };
-  wake.onerror = ev => {
-    if (ev.error === "not-allowed") { wakeRunning = false; say("Microphone blocked"); }
-  };
-
-  wakeRunning = true;
-  try { wake.start(); } catch (e) {}
-  if (!quiet) say("Listening for " + cfg.name);
+function afterName(text, m) {
+  return text.slice(text.toLowerCase().indexOf(m[0].toLowerCase()) + m[0].length)
+             .replace(/^[\s,.!?-]+/, "").trim();
 }
 
-function stopWake() {
-  wakeRunning = false;
-  if (wake) { try { wake.stop(); } catch (e) {} }
+// Start (or restart) the name listener. Safe to call any time; it only runs
+// when he's idle, the wake word is on and nothing else has the mic.
+function startWake() {
+  return withMic(async () => {
+    if (!SR || cfg.wake !== "on" || state !== "idle" || MIC.rec) return;
+    if (document.visibilityState === "hidden") return;
+    if (Date.now() < wakeBackoff) return;
+    const r = newRecogniser("wake");
+    r.continuous = true;
+    r.interimResults = true;
+    r.maxAlternatives = 3;
+    const startedAt = Date.now();
+
+    r.onresult = e => {
+      if (MIC.rec !== r || state !== "idle") return;
+      const res = e.results[e.results.length - 1];
+      const h = heardFrom(res);
+      if (!h.best) return;
+      const m = matchWake(h.best);
+      if (!m) return;
+      const after = afterName(h.best, m);
+      wakeFails = 0;
+      if (!res.isFinal && after) {
+        // Name plus more words, still mid-sentence: wait for the final version,
+        // but not forever.
+        clearTimeout(nameTimer);
+        nameTimer = setTimeout(() => heardName(after, [], true), 2500);
+        setMood("listening");
+        return;
+      }
+      clearTimeout(nameTimer);
+      const others = h.others.map(o => { const mm = matchWake(o); return mm ? afterName(o, mm) : ""; }).filter(Boolean);
+      heardName(after, others, res.isFinal);
+    };
+    r.onerror = ev => {
+      if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+        say("Microphone blocked — allow it for this site in Chrome");
+        wakeBackoff = Date.now() + 60000;
+      }
+    };
+    r.onend = () => {
+      r.frMarkEnded();
+      if (MIC.rec !== r) return;                  // we stopped it on purpose
+      MIC.rec = null; MIC.kind = "";
+      // Android ends these sessions all the time. Restart, but if it keeps
+      // dying straight away, wait a little longer each time.
+      if (Date.now() - startedAt < 1500) wakeFails++; else wakeFails = 0;
+      const wait = wakeFails > 3 ? Math.min(1000 * wakeFails, 8000) : 250;
+      setTimeout(startWake, wait);
+    };
+    try { r.start(); } catch (e) { MIC.rec = null; MIC.kind = ""; r.frMarkEnded(); }
+  });
 }
 
+function heardName(after, others, final) {
+  if (state !== "idle") return;
+  if (final && after && !looksCutOff(after)) {
+    converse({ text: after, others });          // "Robot, dance" / "Robot, draw a big star" — straight on
+  } else {
+    converse(null, { prefix: after, chime: true });   // just the name — chime and listen
+  }
+}
+
+// Self-healing: if he's idle with the wake word on but nothing is listening
+// (a listener died quietly, the phone slept), start one.
+setInterval(() => {
+  if (state === "idle" && cfg.wake === "on" && !MIC.rec && document.visibilityState === "visible") startWake();
+}, 4000);
+
+/* ---------- listening for one sentence ---------- */
+// Opens the mic for one sentence and resolves with {text, others}, or null
+// if nobody spoke. Waits for the end of the whole sentence, and if all it
+// caught was "can…" it keeps listening for the rest.
+function hear(opts) {
+  opts = opts || {};
+  const prefix = (opts.prefix || "").trim();
+  return withMic(async () => {
+    await micRelease();
+    if (!SR) { say("This browser can't hear — use Chrome"); return null; }
+    if (opts.chime) chime(); else if (opts.soft) chime(true);
+    return await new Promise(resolve => {
+      const r = newRecogniser("listen");
+      r.continuous = false;
+      r.interimResults = true;
+      r.maxAlternatives = 4;
+      let finalText = "", interim = "", others = [], error = "", done = false;
+      const join = t => ((prefix ? prefix + " " : "") + t).trim();
+      const finish = result => {
+        if (done) return;
+        done = true;
+        listening = false;
+        clearTimeout(cap);
+        if (MIC.rec === r) { MIC.rec = null; MIC.kind = ""; }
+        resolve(result);
+      };
+      r.onstart = () => { listening = true; setMood("listening"); say(prefix ? "“" + prefix + "…”" : opts.label || "Listening…"); };
+      r.onresult = e => {
+        const res = e.results[e.results.length - 1];
+        const h = heardFrom(res);
+        if (res.isFinal) { finalText = h.best; others = h.others; }
+        else { interim = h.best; }
+        const shown = join(finalText || interim);
+        if (shown) say("“" + shown + "”");     // show the words as they're heard
+      };
+      r.onerror = ev => { error = ev.error; };
+      r.onend = () => {
+        r.frMarkEnded();
+        const got = join(finalText || interim);
+        if (got && !looksCutOff(got)) {
+          finish({ text: got, others: others.map(join) });
+        } else if (got && !opts.retried) {
+          // "can…" then nothing: they're still finding the words.
+          finish({ again: got });
+        } else if ((error === "audio-capture" || error === "network" || error === "aborted") && (opts.busyTries || 0) < 3) {
+          finish({ busy: true });              // mic wasn't free yet: wait and try again
+        } else {
+          if (error === "not-allowed") say("Microphone blocked — allow it for this site in Chrome");
+          finish(null);
+        }
+      };
+      // Never hang: if the recogniser goes quiet, stop it and use what we have.
+      const maxMs = opts.maxMs || (prefix && !looksCutOff(prefix) ? 4000 : 15000);
+      const cap = setTimeout(() => { try { r.stop(); } catch (e) {} setTimeout(() => r.onend && r.onend(), 1500); }, maxMs);
+      listening = true;
+      try { r.start(); } catch (e) { r.frMarkEnded(); finish({ busy: true }); }
+    });
+  }).then(res => {
+    if (res && res.busy && document.visibilityState === "hidden") return null;
+    if (res && res.busy && (opts.busyTries || 0) < 3) {
+      const tries = (opts.busyTries || 0) + 1;
+      return sleep(300 * tries).then(() => hear(Object.assign({}, opts, { chime: false, soft: false, busyTries: tries })));
+    }
+    if (res && res.again !== undefined && !opts.retried) {
+      return sleep(150).then(() => hear({ prefix: res.again, retried: true, label: opts.label }));
+    }
+    return res && (res.again !== undefined || res.busy) ? null : res;
+  });
+}
+
+// Did the mic just pick up his own voice? (Speakers and mics share a phone.)
+function isEcho(text) {
+  if (!lastSaid || Date.now() - lastSaidAt > 20000) return false;
+  const words = t => String(t).toLowerCase().replace(/[^a-z0-9' ]/g, " ").split(/\s+/).filter(Boolean);
+  const heardW = words(text), saidW = new Set(words(lastSaid));
+  if (heardW.length < 3) return false;
+  const shared = heardW.filter(w => saidW.has(w)).length;
+  return shared / heardW.length >= 0.8;
+}
+
+/* ---------- the loop ---------- */
+async function converse(first, opts) {
+  opts = opts || {};
+  const id = ++convId;
+  let heard = first;
+  let listenOpts = { prefix: opts.prefix || "", chime: !!opts.chime };
+  try {
+    while (id === convId) {
+      if (!heard) {
+        state = "listening";
+        heard = await hear(listenOpts);
+        if (id !== convId) return;
+        if (!heard) break;                       // nobody spoke: conversation over
+        if (isEcho(heard.text)) {                // that was him, not them
+          heard = null; lastSaid = "";
+          continue;
+        }
+      }
+      state = "thinking";
+      const out = await think(heard.text, heard.others, id);
+      if (id !== convId) return;
+      if (out && out.done) break;                // goodbye, or a long activity just finished
+      // Their turn: listen again, no name needed. A short pause first, so the
+      // mic doesn't catch the end of his own sentence.
+      heard = null;
+      listenOpts = { soft: true, label: "Your turn…" };
+      await sleep(300);
+    }
+  } finally {
+    if (id === convId) goIdle();
+  }
+}
+
+function goIdle() {
+  state = "idle";
+  busy = false;
+  listening = false;
+  faceEl.classList.remove("talking");
+  if (mood === "listening" || mood === "thinking") setMood("neutral");
+  say(idleText());
+  startWake();
+}
+
+// Stop everything he's doing right now: talking, moving, a story, a game.
+function stopEverything() {
+  convId++;
+  hunting = false; telling = false; performing = false; moving = false;
+  busy = false;
+  try { speechSynthesis.cancel(); } catch (e) {}
+  faceEl.classList.remove("talking");
+  send("S");
+  clearTimeout(nameTimer);
+}
+
+// Tap the face: idle → listen. Mid-answer → stop and listen (interrupt him,
+// like you'd talk over a person). Already listening → carry on listening.
 faceEl.onclick = () => {
   unlockAudio();                      // must happen inside the tap itself
-  if (busy || hunting || telling || performing) {   // a tap stops whatever he's doing
-    hunting = false;
-    telling = false;
-    performing = false;
-    moving = false;
-    busy = false;
-    speechSynthesis.cancel();
-    faceEl.classList.remove("talking");
-    send("S");
-    setLights("off");
-    setMood("neutral");
-    say(idleText());
-    return;
-  }
-  listen();
+  if (state === "listening") { chime(true); return; }
+  if (state !== "idle") stopEverything();
+  converse(null, { chime: true });
 };
 
 /* ============================================================
@@ -1332,7 +1445,7 @@ Every field except "say" is optional — leave out what you don't need:
 {"say": string, "mood": string, "show": string, "moves": [...], "draw": {...},
  "lights": string, "music": {...}, "routine": string, "look": boolean,
  "hunt": string, "story": string, "score": {...}, "remember": string,
- "then_listen": boolean}
+ "done": boolean}
 
 - "mood": one of ${MOODS.join(", ")}. Match it to what you're saying.
 - "show": big words on your screen for a few seconds — a spelling, a sum, a score,
@@ -1366,8 +1479,11 @@ Every field except "say" is optional — leave out what you don't need:
 - "remember": one short sentence worth keeping between conversations — a favourite
   dinosaur, a birthday coming up, a promise you made. Nothing sensitive, and
   nothing you already remember.
-- "then_listen": true whenever you have asked a question and expect an answer
-  straight away. The microphone opens by itself.
+- "done": true only when the conversation has clearly finished — they said
+  goodbye, "that's all", "thank you" with nothing else, or "stop". Otherwise
+  leave it out: after every reply you automatically listen for their answer,
+  so this is a flowing chat. Keep replies short so it feels like talking, and
+  often end with a question or an invitation when it fits.
 - "score": after you check an answer in homework or a quiz, record it:
   {"who": "name", "topic": "spelling|times tables|adding|...", "right": true|false, "item": "the word or sum"}.
 
@@ -1377,7 +1493,7 @@ English national curriculum and pitched at each child's age and school year.
 - Never just give the answer to homework. Ask what they think, give one small hint
   at a time, and let them get there. Praise effort and good thinking.
 - Spelling test: say the word, use it in a short sentence, then ask them to spell it
-  out loud with "then_listen". Children may say letter names (bee, see, double-u)
+  out loud. Children may say letter names (bee, see, double-u)
   or letter sounds; accept either. Be generous with mishearings; if you really
   can't tell, ask them to spell it again slowly. Then put the correct spelling in
   "show" with spaced letters (b e c a u s e) and record a "score". Bring back
@@ -1393,7 +1509,7 @@ English national curriculum and pitched at each child's age and school year.
   honestly and kindly.${homeworkBlock()}
 
 GAMES YOU CAN PLAY
-Quizzes (one question at a time, keep score, "then_listen" each time), Simon says,
+Quizzes (one question at a time, keep score), Simon says,
 twenty questions, I spy (use "look"), would you rather, hide and seek (count, then
 hunt), musical statues, dance party, robot charades (move like an animal and they
 guess which), treasure hunt (they hide a toy and you hunt for it), story building
@@ -1406,9 +1522,17 @@ to do something that would hurt someone or break something, refuse cheerfully an
 suggest something fun instead.${memoryBlock()}`;
 }
 
+let brainTimeoutMs = 35000;       // a normal answer; stories get longer
 async function callClaude(messages, system, search, maxTokens) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), maxTokens ? brainTimeoutMs * 1.7 : brainTimeoutMs);
+  try { return await callClaudeOnce(messages, system, search, maxTokens, ctl.signal); }
+  finally { clearTimeout(timer); }
+}
+async function callClaudeOnce(messages, system, search, maxTokens, signal) {
   const res = await fetch(BRAIN, {
     method: "POST",
+    signal,
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       model: cfg.model,
@@ -1460,12 +1584,15 @@ function forgetPhotos() {
   }
 }
 
-async function think(heard, others) {
+// One turn: send what was heard, then say and do what comes back.
+// Returns {done: true} when the conversation should end.
+async function think(heard, others, id) {
   busy = true;
+  if (id === undefined) id = convId;
   hideBoard();
   setMood("thinking"); say("Thinking…");
-  const slow = setTimeout(() => { if (busy) say("Looking that up…"); }, 2500);
-  let next = "idle";
+  const slow = setTimeout(() => { if (busy && id === convId) say("Looking that up…"); }, 2500);
+  let out = { done: false };
   try {
     let content = heard;
     if (others && others.length) {
@@ -1476,12 +1603,16 @@ async function think(heard, others) {
     trimHistory();
 
     let raw = await callClaude(history);
+    if (id !== convId) {                            // interrupted while thinking
+      if (history.length && history[history.length - 1].role === "user") history.pop();
+      return { done: true };
+    }
     let plan = parse(raw);
 
     // it asked to look — take one photo and ask again with the image attached
     if (plan.look === true) {
       const img = await snap();
-      if (img) {
+      if (img && id === convId) {
         history.push({ role: "assistant", content: raw });
         history.push({ role: "user", content: [
           { type: "image", source: { type: "base64", media_type: "image/jpeg", data: img } },
@@ -1493,35 +1624,38 @@ async function think(heard, others) {
         forgetPhotos();
       }
     }
+    if (id !== convId) {
+      if (history.length && history[history.length - 1].role === "user") history.pop();
+      return { done: true };
+    }
 
     history.push({ role: "assistant", content: raw });
     clearTimeout(slow);
-    next = await act(plan);
+    state = "answering";
+    out = await act(plan, id);
   } catch (e) {
-    await send("S");
-    setMood("confused");
-    say("Brain not reachable — " + (e.message || e));
-    await speak("I can't think right now.");
+    send("S");
+    if (id === convId) {
+      setMood("confused");
+      say(e.name === "AbortError" ? "My brain took too long — try again"
+                                  : "Brain not reachable — " + (e.message || e));
+      await speak(e.name === "AbortError" ? "Sorry, I lost my train of thought. Say that again?"
+                                          : "I can't think right now.");
+    }
+    out = { done: e.name !== "AbortError" };       // a slow answer is worth one more go
   } finally {
     clearTimeout(slow);
-    // Whatever happened, the face must be tappable again.
     busy = false;
     faceEl.classList.remove("talking");
   }
-
-  if (next === "listen") {
-    // Asked a question? Open the mic so nobody has to tap mid-quiz.
-    setTimeout(() => { if (!busy) listen(); }, 250);
-  } else if (next === "idle") {
-    setTimeout(() => {
-      if (!busy && mood !== "listening") { setMood("neutral"); say(idleText()); }
-    }, 2500);
-  }
+  return out;
 }
 
 // Carry out everything in one reply, in an order that feels natural:
 // bookkeeping, lights and music, then talk while moving, then anything longer.
-async function act(plan) {
+async function act(plan, id) {
+  if (id === undefined) id = convId;
+  const stopped = () => id !== convId;      // tapped to interrupt
   if (typeof plan.remember === "string") remember(plan.remember);
   if (plan.score) recordScore(plan.score);
   if (typeof plan.lights === "string") setLights(plan.lights);
@@ -1545,21 +1679,25 @@ async function act(plan) {
     setMood(held);
   }
   await driving;
+  if (stopped()) return { done: true };
 
   if (plan.draw && plan.draw.shape) await drawShape(plan.draw.shape, plan.draw.size);
+  if (stopped()) return { done: true };
   if (typeof plan.routine === "string" && plan.routine) await routine(plan.routine);
+  if (stopped()) return { done: true };
 
   if (typeof plan.hunt === "string" && plan.hunt.trim()) {
     busy = false;                       // huntFor takes over the busy flag
+    state = "activity";
     await huntFor(plan.hunt.trim());
-    return "done";
+    if (stopped()) return { done: true };
   }
   if (typeof plan.story === "string" && plan.story.trim()) {
     busy = false;
+    state = "activity";
     await tellStory(plan.story.trim());
-    return "done";
   }
-  return plan.then_listen === true ? "listen" : "idle";
+  return { done: plan.done === true };
 }
 
 function idleText() {
@@ -1574,8 +1712,11 @@ let musicOn = false;
 
 async function music(doWhat, query, volume) {
   try {
+    const ctl = new AbortController();
+    setTimeout(() => ctl.abort(), 8000);
     const r = await fetch("/api/spotify", {
       method: "POST",
+      signal: ctl.signal,
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ doWhat, query, volume })
     });
@@ -1665,7 +1806,7 @@ async function tellStory(about) {
     await speak("The end.");
   }
   telling = false; busy = false;
-  setTimeout(() => { if (!busy) { setMood("neutral"); say(idleText()); } }, 2000);
+  // (the conversation loop decides what happens next)
 }
 
 /* ============================================================
@@ -1752,7 +1893,7 @@ async function huntFor(target) {
   }
   hunting = false; busy = false; moving = false;
   lookLocked = false; look(0, 0);
-  setTimeout(() => { if (!busy) { setMood("neutral"); say(idleText()); } }, 2000);
+  // (the conversation loop decides what happens next)
 }
 
 /* ============================================================
@@ -1804,9 +1945,12 @@ F("doneBtn").onclick = () => {
   formToSettings();
   saveSettings();
   setupEl.classList.remove("open");
-  stopWake();
-  if (cfg.wake === "on") { unlockAudio(); startWake(); }
-  else say(idleText());
+  unlockAudio();
+  if (state === "idle") {
+    if (cfg.wake !== "on") withMic(micRelease);
+    say(idleText());
+    startWake();
+  }
 };
 
 // Calibration saves as you type, so the test buttons use the new numbers.
@@ -1892,14 +2036,14 @@ async function keepAwake() {
 // Back from sleep: clear any stuck speech, reload the voice list, and restart
 // listening for his name — all of these can die while the screen is off.
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "visible") return;
+  if (document.visibilityState !== "visible") {
+    withMic(micRelease);                // the phone is going to sleep: let go of the mic
+    return;
+  }
   keepAwake();
   try { speechSynthesis.cancel(); speechSynthesis.resume(); } catch (e) {}
   fillVoiceList();
-  if (cfg.wake === "on" && !listening && !busy) {
-    stopWake();
-    setTimeout(() => startWake(true), 300);
-  }
+  if (state === "idle") { wakeFails = 0; wakeBackoff = 0; startWake(); }
 });
 
 // Fill the whole screen: no browser bar, no status bar. Browsers only allow
@@ -1922,19 +2066,19 @@ document.addEventListener("pointerdown", () => {
   if (started) return;
   started = true;
   say(idleText());
-  if (cfg.wake === "on") startWake();
+  startWake();
   quietReconnect();
 }, true);
 
 // Low battery: ask to be plugged in, at most every quarter of an hour.
 let lastBatteryNag = 0;
 setInterval(() => {
-  if (!battery || battery.charging || battery.level > 0.15 || busy) return;
+  if (!battery || battery.charging || battery.level > 0.15 || state !== "idle") return;
   if (Date.now() - lastBatteryNag < 15 * 60 * 1000) return;
   lastBatteryNag = Date.now();
   setMood("sleeping");
   speak("My battery is getting low. Could a grown-up plug me in, please?")
-    .then(() => { if (!busy) setMood("neutral"); });
+    .then(() => { if (state === "idle") setMood("neutral"); });
 }, 60 * 1000);
 
 // wake up
