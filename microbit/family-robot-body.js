@@ -1,5 +1,5 @@
 // ============================================================
-// FAMILY ROBOT - BODY PROGRAM  (Bluetooth, release 2)
+// FAMILY ROBOT - BODY PROGRAM  (Bluetooth, release 2, extra power for a body)
 // Flash this to the micro:bit in the buggy. The phone drives it.
 //
 // Before you flash:
@@ -18,6 +18,7 @@
 //   Q E         curve left / curve right while moving forward
 //   S           stop
 //   V<number>   set cruising speed, e.g. V40
+//   T<number>   set spin-on-the-spot speed, e.g. T85
 //   K           keep-alive, does nothing else
 //   0 to 7      lights: off red green blue yellow purple white rainbow
 // ============================================================
@@ -25,15 +26,15 @@
 robobit.select_model(RBModel.Mk3)
 
 // ---- tweakables -------------------------------------------
-let SPEED = 55          // cruising speed 0-100. The phone changes this with V.
-let TURN = 40           // spin-on-the-spot speed
+let SPEED = 100         // cruising speed 0-100. The phone changes this with V.
+let TURN = 85           // spin-on-the-spot speed. The phone changes this with T.
 let RAMP = 9            // speed change per tick (every 30ms). Higher = snappier.
-let MIN = 18            // below this the motors just hum, so we skip past it
+let MIN = 35            // below this the motors just hum, so we skip past it
 let CURVE = 45          // inner wheel speed on a curve, as % of the outer wheel
 let STOP_AT = 15        // cm. Won't drive forward into anything closer.
 // Drifts RIGHT when it should go straight? Raise PULL_LEFT (try 5, then 10).
 // Drifts LEFT? Raise PULL_RIGHT instead. Leave the other one at 0.
-let PULL_LEFT = 0
+let PULL_LEFT = 5
 let PULL_RIGHT = 0
 // -----------------------------------------------------------
 
@@ -63,7 +64,7 @@ function targetLeft(): number {
     if (cmd == "B") return 0 - SPEED
     if (cmd == "L") return 0 - TURN
     if (cmd == "R") return TURN
-    if (cmd == "P") return 60
+    if (cmd == "P") return 85
     if (cmd == "Q") return Math.round(SPEED * CURVE / 100)
     if (cmd == "E") return SPEED
     return 0
@@ -74,7 +75,7 @@ function targetRight(): number {
     if (cmd == "B") return 0 - SPEED
     if (cmd == "L") return TURN
     if (cmd == "R") return 0 - TURN
-    if (cmd == "P") return -60
+    if (cmd == "P") return -85
     if (cmd == "Q") return SPEED
     if (cmd == "E") return Math.round(SPEED * CURVE / 100)
     return 0
@@ -165,6 +166,9 @@ bluetooth.onUartDataReceived(serial.delimiters(Delimiters.NewLine), function () 
     if (c == "V") {
         let v = parseInt(msg.substr(1))
         if (v >= 15 && v <= 100) SPEED = v
+    } else if (c == "T") {
+        let t = parseInt(msg.substr(1))
+        if (t >= 15 && t <= 100) TURN = t
     } else if (msg.length == 1 && "01234567".indexOf(c) >= 0) {
         let n = parseInt(c)
         if (n == 7) {

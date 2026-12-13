@@ -133,6 +133,8 @@
               padding-top: 1.2em; border-top: 1px solid #1d2456; }
   #setup .pair { display: flex; gap: 3vw; }
   #setup .pair > div { flex: 1; }
+  #setup input[type=range] { padding: 0; accent-color: #5ff0d8; height: 2.2em; background: none; border: 0; }
+  #setup output { color: #e8ecff; font-weight: 600; float: right; }
 </style>
 
 <div id="face">
@@ -209,6 +211,31 @@
 
   <div class="pair">
     <div>
+      <label for="speedNormal">Normal speed <output id="speedNormalOut"></output></label>
+      <input id="speedNormal" type="range" min="20" max="100" step="5" value="100">
+    </div>
+    <div>
+      <label for="speedTurn">Turning speed <output id="speedTurnOut"></output></label>
+      <input id="speedTurn" type="range" min="20" max="100" step="5" value="85">
+    </div>
+  </div>
+  <div class="pair">
+    <div>
+      <label for="speedSlow">Slow speed <output id="speedSlowOut"></output></label>
+      <input id="speedSlow" type="range" min="20" max="100" step="5" value="65">
+    </div>
+    <div>
+      <label for="speedFast">Fast speed <output id="speedFastOut"></output></label>
+      <input id="speedFast" type="range" min="20" max="100" step="5" value="100">
+    </div>
+  </div>
+  <p class="note" id="speedMsg" style="margin-top:.6em">Power as a percentage; 100 is flat out.
+  Normal is everyday driving, slow is for drawing and careful moves, fast is when he's
+  asked to hurry. Changes go straight to the buggy. If he only hums and doesn't move,
+  that speed is too low for the weight he's carrying.</p>
+
+  <div class="pair">
+    <div>
       <label for="cmPerSec">Centimetres per second</label>
       <input id="cmPerSec" type="number" inputmode="decimal" min="5" max="80" step="1" value="25">
     </div>
@@ -246,6 +273,7 @@
     <button id="testBtn">Test voice</button>
     <button id="doneBtn" class="primary">Done</button>
   </div>
+  <p class="note" id="voiceMsg" style="margin-top:.6em"></p>
 
   <p class="note">The API key lives on the server, not on this phone. Nothing secret is
   stored here, so it is safe to leave this page open and hand the robot to a child.</p>
@@ -262,19 +290,30 @@ const cfg = {
   kids: "", place: "Salford, Greater Manchester", link: "ble", cam: "off",
   voice: "", wake: "off",
   spellings: "", maths: "",
-  cmPerSec: 25, quarterTurn: 0.75
+  cmPerSec: 25, quarterTurn: 0.75,
+  speedSlow: 65, speedNormal: 100, speedFast: 100, speedTurn: 85,
+  // the speeds the two calibration numbers were measured at
+  calSpeed: 100, calTurn: 85
 };
 
 // Everything in Setup is kept on this phone, so it survives a reload.
 const SETTINGS_KEY = "familyrobot.settings.v1";
 const FIELDS = ["model", "name", "kids", "place", "voice", "wake", "link", "cam",
-                "spellings", "maths", "cmPerSec", "quarterTurn"];
+                "spellings", "maths", "cmPerSec", "quarterTurn",
+                "speedSlow", "speedNormal", "speedFast", "speedTurn"];
 const MODELS = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-haiku-4-5-20251001"];
 
 function tidySettings() {
   cfg.name = String(cfg.name || "").trim() || "Family Robot";
   cfg.cmPerSec = Math.min(Math.max(Number(cfg.cmPerSec) || 25, 5), 80);
   cfg.quarterTurn = Math.min(Math.max(Number(cfg.quarterTurn) || 0.75, 0.2), 3);
+  const pct = (v, d) => Math.round(Math.min(Math.max(Number(v) || d, 15), 100));
+  cfg.speedSlow = pct(cfg.speedSlow, 65);
+  cfg.speedNormal = pct(cfg.speedNormal, 100);
+  cfg.speedFast = pct(cfg.speedFast, 100);
+  cfg.speedTurn = pct(cfg.speedTurn, 85);
+  cfg.calSpeed = pct(cfg.calSpeed, cfg.speedNormal);
+  cfg.calTurn = pct(cfg.calTurn, cfg.speedTurn);
   if (!MODELS.includes(cfg.model)) cfg.model = MODELS[0];
 }
 function loadSettings() {
@@ -381,6 +420,7 @@ function showLinked(msg) {
   linkBtn.classList.add("live");
   linkBtn.textContent = "Linked";
   if (msg) say(msg);
+  sendBodySettings();               // the body starts at its own defaults
 }
 function showUnlinked() {
   linked = false;
@@ -503,9 +543,21 @@ const MOVES = {
   curve_left: "Q", curve_right: "E"
 };
 
-// Cruising speeds sent as V<n>. "normal" matches the body program's default,
-// and the centimetres-per-second calibration is measured at normal.
+// Cruising speeds sent as V<n>, and the spin speed sent as T<n>. They come
+// from the sliders in Setup; the body is told whenever they change.
 const SPEEDS = { slow: 65, normal: 100, fast: 100 };
+function applySpeeds() {
+  SPEEDS.slow = cfg.speedSlow;
+  SPEEDS.normal = cfg.speedNormal;
+  SPEEDS.fast = cfg.speedFast;
+}
+applySpeeds();
+
+async function sendBodySettings() {
+  if (!linked) return;
+  if (!moving) await send("V" + SPEEDS.normal);
+  await send("T" + cfg.speedTurn);
+}
 
 // Single digits so the micro:bit side stays trivial to parse.
 const LIGHTS = {
@@ -541,13 +593,14 @@ let moving = false;
 
 // How long a step takes. Distances and angles come from the calibration in
 // Setup, so "forward 50cm" means roughly fifty centimetres on your floor.
+// The calibration was measured at one speed; other speeds scale from it.
 function moveSeconds(m, speed) {
-  const ratio = speed / SPEEDS.normal;
   if ((m.do === "forward" || m.do === "back") && Number(m.cm) > 0) {
-    return Math.min(Number(m.cm), 150) / (cfg.cmPerSec * ratio);
+    const cmPerSec = cfg.cmPerSec * speed / cfg.calSpeed;
+    return Math.min(Number(m.cm), 150) / cmPerSec;
   }
   if ((m.do === "left" || m.do === "right") && Number(m.deg) > 0) {
-    return Math.min(Number(m.deg), 720) / 90 * cfg.quarterTurn;
+    return Math.min(Number(m.deg), 720) / 90 * cfg.quarterTurn * cfg.calTurn / cfg.speedTurn;
   }
   return Math.min(Math.max(Number(m.for) || 0.6, 0.1), 8);
 }
@@ -727,6 +780,9 @@ let rec = null, listening = false;
 // silent utterance to unlock it. Everything after that is allowed.
 let audioUnlocked = false;
 function unlockAudio() {
+  // Android Chrome can leave the speech engine paused after the phone has
+  // slept. Every tap gives it a nudge; it does nothing if all is well.
+  try { speechSynthesis.resume(); } catch (e) {}
   if (audioUnlocked) return;
   try {
     const u = new SpeechSynthesisUtterance(" ");
@@ -782,34 +838,70 @@ function fillVoiceList() {
 speechSynthesis.onvoiceschanged = fillVoiceList;
 setTimeout(fillVoiceList, 500);
 
-function speak(text) {
+// One attempt at saying something. Resolves true if it was spoken (or
+// deliberately cut short), false if the engine never got going.
+function speakOnce(text, voice, waitForStart) {
   return new Promise(resolve => {
-    if (!text) return resolve();
-    let done = false;
-    const finish = () => { if (!done) { done = true; resolve(); } };
-
     const u = new SpeechSynthesisUtterance(text);
-    const v = pickVoice();
-    if (v) { u.voice = v; u.lang = v.lang; }
+    if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = "en-GB"; }
     u.rate = 0.98; u.pitch = 1.1;      // a shade high — friendly, not comic
-    u.onend = finish;
-    u.onerror = finish;
-
-    wakePaused = true;
-    duck(true);
-    const release = () => { wakePaused = false; duck(false); finish(); };
-    u.onend = release;
-    u.onerror = release;
-
+    let started = false, done = false, noStart = null, cap = null;
+    const finish = ok => {
+      if (done) return;
+      done = true; clearTimeout(noStart); clearTimeout(cap); resolve(ok);
+    };
+    u.onstart = () => {
+      started = true;
+      clearTimeout(noStart);
+      // Safety net: never let one sentence hold the robot up forever.
+      cap = setTimeout(() => finish(true), Math.max(4000, text.length * 120));
+    };
+    u.onend = () => finish(started);
+    u.onerror = ev => finish(ev.error === "interrupted" || ev.error === "canceled");
+    noStart = setTimeout(() => { if (!started) { try { speechSynthesis.cancel(); } catch (e) {} finish(false); } }, waitForStart);
     try {
-      speechSynthesis.cancel();
+      speechSynthesis.resume();
       speechSynthesis.speak(u);
-    } catch (e) { return release(); }
-
-    // Safety net. If the engine silently refuses (which iOS does), release
-    // the face anyway rather than locking the robot up.
-    setTimeout(() => { wakePaused = false; duck(false); finish(); }, Math.max(3500, text.length * 110));
+    } catch (e) { finish(false); }
   });
+}
+
+// While he talks, the always-on microphone is switched off. On Android an
+// open microphone can silence the phone's own voice, and it also stops him
+// hearing himself. It comes back on as soon as he's finished.
+let micHeldForSpeech = false;
+
+let lastVoiceUsed = "";
+async function speak(text) {
+  if (!text) return true;
+  wakePaused = true;
+  if (wakeRunning) { micHeldForSpeech = true; stopWake(); }
+  let ok = false;
+  try {
+    if (speechSynthesis.speaking || speechSynthesis.pending) {
+      speechSynthesis.cancel();
+      await sleep(80);                 // speaking straight after a cancel gets dropped on Android
+    }
+    const v = pickVoice();
+    lastVoiceUsed = v ? v.name : "the phone's default voice";
+    ok = await speakOnce(text, v, 4000);
+    if (!ok) {
+      // The chosen voice didn't work (deleted, not downloaded, engine asleep).
+      // Try once more with the phone's default voice.
+      try { speechSynthesis.cancel(); } catch (e) {}
+      await sleep(150);
+      lastVoiceUsed = "the phone's default voice";
+      ok = await speakOnce(text, null, 3000);
+    }
+    if (!ok) say("I can't make a sound — check the phone's media volume, then tap Setup → Test voice");
+  } finally {
+    wakePaused = false;
+    if (micHeldForSpeech) {
+      micHeldForSpeech = false;
+      setTimeout(() => { if (!listening && !wakeRunning) startWake(true); }, 350);
+    }
+  }
+  return ok;
 }
 
 // The recogniser often has a few guesses. The best one is shown; the others
@@ -842,7 +934,7 @@ function listen() {
   };
   rec.onend = () => {
     listening = false;
-    if (wasWaking) setTimeout(startWake, 400);   // hand the mic back
+    if (wasWaking || cfg.wake === "on") setTimeout(() => startWake(true), 400);   // hand the mic back
   };
   rec.onresult = e => {
     const h = heardFrom(e.results[0]);
@@ -850,7 +942,17 @@ function listen() {
     say("“" + h.best + "”");
     think(h.best, h.others);
   };
-  rec.start();
+  listening = true;                    // claim the mic now, before anything else grabs it
+  try { rec.start(); } catch (e) { listening = false; }
+  // If the recogniser never reports back, don't leave the mic stuck as "busy".
+  const me = rec;
+  setTimeout(() => {
+    if (rec === me && listening) {
+      try { me.abort(); } catch (e) {}
+      listening = false;
+      if (cfg.wake === "on" && !wakeRunning) startWake(true);
+    }
+  }, 15000);
 }
 
 // ---------- always-on listening for its name ----------
@@ -901,9 +1003,10 @@ function matchWake(text) {
   return null;
 }
 
-function startWake() {
+function startWake(quiet) {
   if (!SR || cfg.wake !== "on" || wakeRunning) return;
-  wake = new SR();
+  const me = new SR();
+  wake = me;
   wake.lang = "en-GB";
   wake.continuous = true;
   wake.interimResults = true;
@@ -943,15 +1046,17 @@ function startWake() {
     }
   };
 
-  // Recognition sessions time out on their own. Restart unless we stopped it.
-  wake.onend = () => { if (wakeRunning) { try { wake.start(); } catch (e) {} } };
+  // Recognition sessions time out on their own. Restart unless we stopped it,
+  // and only if this is still the current listener (an old one ending late
+  // must not start a second listener alongside the new one).
+  wake.onend = () => { if (wakeRunning && wake === me) { try { me.start(); } catch (e) {} } };
   wake.onerror = ev => {
     if (ev.error === "not-allowed") { wakeRunning = false; say("Microphone blocked"); }
   };
 
   wakeRunning = true;
   try { wake.start(); } catch (e) {}
-  say("Listening for " + cfg.name);
+  if (!quiet) say("Listening for " + cfg.name);
 }
 
 function stopWake() {
@@ -1184,7 +1289,8 @@ Every field except "say" is optional — leave out what you don't need:
   the pen yet. For anything else, draw it yourself with "moves" in cm and deg.
 - "lights": off, red, green, blue, yellow, purple, white or rainbow. Your light bar
   and your screen glow that colour. Use it to show feelings and in games.
-- "music": {"do": "play|pause|resume|next", "what": "song, artist or mood"}.
+- "music": {"do": "play|pause|resume|next|volume", "what": "song, artist or mood",
+  "level": 0-100}. Use volume with a level when asked to turn it up or down.
 - "routine": a ready-made performance. "dance" wiggles and flashes (send music
   play too). "statues" runs musical statues by itself (it needs music, so send
   music play too). "count" covers your eyes and counts to ten.
@@ -1359,7 +1465,7 @@ async function act(plan) {
   if (typeof plan.lights === "string") setLights(plan.lights);
 
   if (plan.music && typeof plan.music.do === "string") {
-    const r = await music(plan.music.do, plan.music.what);
+    const r = await music(plan.music.do, plan.music.what, plan.music.level);
     if (r && r.title) showBoard("\u266A " + r.title, 5000);
   }
   if (typeof plan.show === "string" && plan.show.trim()) showBoard(plan.show.trim());
@@ -1424,10 +1530,10 @@ async function music(doWhat, query, volume) {
 
 // Drop the volume while he talks, then put it back, so you can hear him
 // over the song without having to stop it.
-async function duck(on) {
-  if (!musicOn) return;
-  await music("volume", null, on ? 18 : 80);
-}
+// Turning Spotify down while he talked also turned HIM down, because on the
+// Pixel the music and his voice share the same media volume. So the music is
+// left alone; ask him to turn it down instead ("music": {"do": "volume"}).
+async function duck(on) { return; }
 
 /* ============================================================
    STORY MODE — a longer piece, told in parts, with the face
@@ -1598,6 +1704,7 @@ function settingsToForm() {
     const el = F(k);
     if (el) el.value = cfg[k] == null ? "" : cfg[k];
   }
+  showSpeedNumbers();
 }
 function formToSettings() {
   for (const k of FIELDS) {
@@ -1641,11 +1748,30 @@ F("doneBtn").onclick = () => {
 };
 
 // Calibration saves as you type, so the test buttons use the new numbers.
-for (const id of ["cmPerSec", "quarterTurn"]) {
+// It also notes the speed it was measured at, so other speeds scale from it.
+F("cmPerSec").addEventListener("input", () => {
+  cfg.cmPerSec = F("cmPerSec").value;
+  cfg.calSpeed = cfg.speedNormal;
+  tidySettings(); saveSettings();
+});
+F("quarterTurn").addEventListener("input", () => {
+  cfg.quarterTurn = F("quarterTurn").value;
+  cfg.calTurn = cfg.speedTurn;
+  tidySettings(); saveSettings();
+});
+
+// Speed sliders: save, show the number, and tell the buggy straight away.
+const SPEED_FIELDS = ["speedSlow", "speedNormal", "speedFast", "speedTurn"];
+function showSpeedNumbers() {
+  for (const id of SPEED_FIELDS) F(id + "Out").textContent = cfg[id] + "%";
+}
+let speedTimer = null;
+for (const id of SPEED_FIELDS) {
   F(id).addEventListener("input", () => {
     cfg[id] = F(id).value;
-    tidySettings();
-    saveSettings();
+    tidySettings(); applySpeeds(); saveSettings(); showSpeedNumbers();
+    clearTimeout(speedTimer);
+    speedTimer = setTimeout(sendBodySettings, 250);
   });
 }
 const calibrate = async (moves, label) => {
@@ -1680,7 +1806,12 @@ F("testBtn").onclick = async () => {
   unlockAudio();
   formToSettings();
   setMood("happy");
-  await speak("Hello! I am " + cfg.name + ". Let's go.");
+  F("voiceMsg").textContent = "Speaking…";
+  const ok = await speak("Hello! I am " + cfg.name + ". Let's go.");
+  F("voiceMsg").textContent = ok
+    ? "Spoke using " + lastVoiceUsed + ". If you heard nothing, turn up the phone's media volume."
+    : "No sound came out. Turn up the media volume, set Voice to Best available, and try again. " +
+      "If it's still silent, close the app fully and reopen it.";
   setMood("neutral");
 };
 
@@ -1696,8 +1827,17 @@ async function keepAwake() {
     screenLock.addEventListener("release", () => { screenLock = null; });
   } catch (e) { /* not allowed yet — the next tap tries again */ }
 }
+// Back from sleep: clear any stuck speech, reload the voice list, and restart
+// listening for his name — all of these can die while the screen is off.
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") keepAwake();
+  if (document.visibilityState !== "visible") return;
+  keepAwake();
+  try { speechSynthesis.cancel(); speechSynthesis.resume(); } catch (e) {}
+  fillVoiceList();
+  if (cfg.wake === "on" && !listening && !busy) {
+    stopWake();
+    setTimeout(() => startWake(true), 300);
+  }
 });
 
 // Fill the whole screen: no browser bar, no status bar. Browsers only allow
