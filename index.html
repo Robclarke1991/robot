@@ -441,8 +441,18 @@ async function attachGatt(dev) {
 
 // A dropped link (walked out of range, micro:bit switched off and on) is
 // retried for about half a minute before giving up.
+// Several drops in a few minutes, usually while driving, almost always means
+// the batteries are sagging under the motors and the micro:bit is restarting.
+const drops = [];
 async function reconnect() {
-  for (const wait of [700, 1500, 2500, 4000, 6000, 9000, 12000]) {
+  drops.push(Date.now());
+  while (drops.length && Date.now() - drops[0] > 3 * 60 * 1000) drops.shift();
+  if (drops.length >= 3) {
+    drops.length = 0;
+    say("I keep losing my body — try fresh batteries in the buggy");
+    if (!busy) speak("I keep losing my wheels. Could a grown-up put fresh batteries in my buggy?");
+  }
+  for (const wait of [400, 1000, 2000, 3500, 6000, 9000, 12000]) {
     if (!wantLink || !bleDevice || linked) return;
     say("Lost my body — reconnecting…");
     await sleep(wait);
@@ -509,7 +519,21 @@ async function quietReconnect() {
 }
 
 let sendFails = 0;
-async function send(letter) {
+
+// Bluetooth can only do one write at a time; overlapping writes fail on
+// Android. So every message waits its turn. If a backlog builds up, repeated
+// keep-alive copies of the same command are dropped.
+let sendChain = Promise.resolve();
+let queued = 0, lastQueued = "";
+function send(letter) {
+  if (queued > 6 && letter === lastQueued) return Promise.resolve(true);
+  queued++; lastQueued = letter;
+  const p = sendChain.then(() => sendNow(letter)).finally(() => { queued--; });
+  sendChain = p.catch(() => {});
+  return p;
+}
+
+async function sendNow(letter) {
   if (!linked) {
     if (cfg.link !== "none" && !wantLink) say("Not connected to the body");
     return false;
@@ -778,8 +802,29 @@ let rec = null, listening = false;
 // iOS will not speak unless the speech engine has been started from a real
 // tap at least once. So the first time the user touches anything, we play a
 // silent utterance to unlock it. Everything after that is allowed.
+// A quick two-note chime: "I'm listening". Much faster than saying "Yes?",
+// so the microphone can open before people start talking.
+let audioCtx = null;
+function chime() {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const t = audioCtx.currentTime;
+    [[660, 0], [990, 0.09]].forEach(([f, at]) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = "sine"; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t + at);
+      g.gain.exponentialRampToValueAtTime(0.25, t + at + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.12);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(t + at); o.stop(t + at + 0.13);
+    });
+  } catch (e) { /* no sound is fine */ }
+}
+
 let audioUnlocked = false;
 function unlockAudio() {
+  if (audioCtx && audioCtx.state === "suspended") { try { audioCtx.resume(); } catch (e) {} }
   // Android Chrome can leave the speech engine paused after the phone has
   // slept. Every tap gives it a nudge; it does nothing if all is well.
   try { speechSynthesis.resume(); } catch (e) {}
@@ -916,31 +961,62 @@ function heardFrom(result) {
   return { best, others };
 }
 
-function listen() {
+// Words that start a sentence but aren't one. If that's all we heard, the
+// speech was cut off, so we keep listening rather than send half a question.
+const STARTERS = new Set(("can could what what's whats how why where when who whose will would " +
+  "please and so is are do does did tell let's lets i you um umm er erm hey hi oh ok okay the a " +
+  "my me we go just right well").split(" "));
+function looksCutOff(text) {
+  const words = String(text || "").toLowerCase().replace(/[^a-z' ]/g, " ").split(/\s+/).filter(Boolean);
+  return words.length === 0 || (words.length <= 2 && words.every(w => STARTERS.has(w)));
+}
+
+// One-shot listening: waits for the end of the whole sentence, unlike the
+// always-on name listener, which on Android cuts off after a word or two.
+// "prefix" is anything already heard (e.g. "what's" straight after his name).
+function listen(prefix, retried) {
   if (!SR) { say("This browser can't hear — use Chrome"); return; }
   if (listening) return;
+  prefix = (prefix || "").trim();
   // Only one thing can hold the mic. Park the always-on listener first.
   const wasWaking = wakeRunning;
   stopWake();
   rec = new SR();
   rec.lang = "en-GB";
+  rec.continuous = false;
   rec.interimResults = false;
   rec.maxAlternatives = 4;
-  rec.onstart = () => { listening = true; setMood("listening"); say("Listening…"); };
+  let got = false;
+  rec.onstart = () => { listening = true; setMood("listening"); say(prefix ? "“" + prefix + "…”" : "Listening…"); };
   rec.onerror = e => {
-    listening = false; setMood("neutral");
+    listening = false;
+    if (e.error === "no-speech" && prefix && !looksCutOff(prefix)) return;   // onend sends what we had
+    setMood("neutral");
     say(e.error === "not-allowed" ? "Microphone blocked — allow it in Chrome"
-                                  : "Didn't catch that — tap and try again");
+      : e.error === "no-speech" ? "I didn't hear anything — tap me or say my name"
+      : "Didn't catch that — tap and try again");
   };
   rec.onend = () => {
     listening = false;
+    // Heard the start of a question after his name, then silence: use it.
+    if (!got && prefix && !looksCutOff(prefix) && !busy) { think(prefix); return; }
     if (wasWaking || cfg.wake === "on") setTimeout(() => startWake(true), 400);   // hand the mic back
   };
   rec.onresult = e => {
+    got = true;
     const h = heardFrom(e.results[0]);
-    if (!h.best) return;
-    say("“" + h.best + "”");
-    think(h.best, h.others);
+    const best = ((prefix ? prefix + " " : "") + (h.best || "")).trim();
+    if (!best) return;
+    if (looksCutOff(best) && !retried) {
+      // "can…" and nothing else: they're still talking. Keep listening.
+      listening = false;
+      say("“" + best + "…”");
+      setTimeout(() => listen(best, true), 60);
+      return;
+    }
+    const others = h.others.map(o => ((prefix ? prefix + " " : "") + o).trim());
+    say("“" + best + "”");
+    think(best, others);
   };
   listening = true;                    // claim the mic now, before anything else grabs it
   try { rec.start(); } catch (e) { listening = false; }
@@ -960,20 +1036,6 @@ function listen() {
 // treats whatever follows as the command. Short names get misheard a lot, so
 // we accept the obvious near-misses too.
 let wake = null, wakeRunning = false, wakePaused = false;
-// After answering "Yes?" we accept the NEXT thing said as the command,
-// without needing the name again. Times out so it doesn't listen forever.
-let awaiting = false, awaitTimer = null;
-
-function startAwaiting() {
-  awaiting = true;
-  clearTimeout(awaitTimer);
-  awaitTimer = setTimeout(() => {
-    if (awaiting) {
-      awaiting = false;
-      if (!busy) { setMood("neutral"); say("Listening for " + cfg.name); }
-    }
-  }, 9000);
-}
 
 // Returns a match for the robot's name in what was heard, or null.
 // For "Family Robot", saying "Robot, ..." or "Hey robot ..." at the start of a
@@ -1004,7 +1066,7 @@ function matchWake(text) {
 }
 
 function startWake(quiet) {
-  if (!SR || cfg.wake !== "on" || wakeRunning) return;
+  if (!SR || cfg.wake !== "on" || wakeRunning || listening) return;
   const me = new SR();
   wake = me;
   wake.lang = "en-GB";
@@ -1012,38 +1074,38 @@ function startWake(quiet) {
   wake.interimResults = true;
   wake.maxAlternatives = 3;
 
+  // This listener only has one job: notice his name. As soon as it does, it
+  // chimes and hands over to the one-shot listener, which hears the whole
+  // sentence properly. A full command said in one breath ("Robot, draw a
+  // star") is acted on straight away.
   wake.onresult = e => {
-    if (busy || wakePaused) return;
+    if (busy || wakePaused || listening) return;
     const r = e.results[e.results.length - 1];
-    if (!r.isFinal) return;
     const h = heardFrom(r);
     const heard = h.best;
     if (!heard) return;
-
     const m = matchWake(heard);
-
-    if (!m) {
-      // No name — but if we just said "Yes?", this IS the command.
-      if (awaiting && heard.length > 1) {
-        awaiting = false;
-        clearTimeout(awaitTimer);
-        think(heard, h.others);
-      }
-      return;
-    }
+    if (!m) return;
 
     const after = heard.slice(heard.toLowerCase().indexOf(m[0].toLowerCase()) + m[0].length)
                        .replace(/^[\s,.!?-]+/, "").trim();
-    if (after.length > 2) {
-      awaiting = false;
-      clearTimeout(awaitTimer);
-      think(after);                       // name and command in one breath
-    } else {
-      setMood("listening");               // just the name — perk up and wait
-      say("Yes?");
-      startAwaiting();
-      speak("Yes?");
+    if (!r.isFinal && !after) {
+      // Just heard the name, still mid-flow: perk up, and let the final result decide.
+      setMood("listening");
+      return;
     }
+    stopWake();
+    if (r.isFinal && after.split(/\s+/).length >= 3 && !looksCutOff(after)) {
+      think(after, h.others.map(o => {
+        const mm = matchWake(o);
+        return mm ? o.slice(o.toLowerCase().indexOf(mm[0].toLowerCase()) + mm[0].length).replace(/^[\s,.!?-]+/, "").trim() : o;
+      }).filter(Boolean));
+      return;
+    }
+    // Name alone, or the start of a sentence: chime, then listen properly.
+    setMood("listening");
+    chime();
+    setTimeout(() => listen(after), 140);
   };
 
   // Recognition sessions time out on their own. Restart unless we stopped it,
